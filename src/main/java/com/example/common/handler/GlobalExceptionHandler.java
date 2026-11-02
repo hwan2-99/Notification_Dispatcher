@@ -17,8 +17,8 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NotificationException.class)
     public ResponseEntity<ErrorResponse> handleNotificationException(NotificationException exception) {
         ErrorCode errorCode = exception.getErrorCode();
-        log.warn("Notification exception: code={}, message={}", errorCode.code(), exception.getMessage());
-        return ResponseEntity.status(errorCode.status()).body(ErrorResponse.from(errorCode));
+        log.warn("Notification exception: code={}, message={}", errorCode.getCode(), exception.getMessage());
+        return ResponseEntity.status(errorCode.getStatus()).body(ErrorResponse.from(errorCode));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -26,18 +26,18 @@ public class GlobalExceptionHandler {
         String message = exception.getBindingResult().getFieldErrors().stream()
                 .findFirst()
                 .map(DefaultMessageSourceResolvable::getDefaultMessage)
-                .orElse(ErrorCode.INVALID_REQUEST.message());
-        return ResponseEntity.status(ErrorCode.INVALID_REQUEST.status()).body(ErrorResponse.of(ErrorCode.INVALID_REQUEST, message));
+                .orElse(ErrorCode.INVALID_REQUEST.getMessage());
+        return ResponseEntity.status(ErrorCode.INVALID_REQUEST.getStatus()).body(ErrorResponse.of(ErrorCode.INVALID_REQUEST, message));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleIllegalArgumentException(IllegalArgumentException exception) {
-        return ResponseEntity.status(ErrorCode.INVALID_REQUEST.status()).body(ErrorResponse.of(ErrorCode.INVALID_REQUEST, exception.getMessage()));
+        return ResponseEntity.status(ErrorCode.INVALID_REQUEST.getStatus()).body(ErrorResponse.of(ErrorCode.INVALID_REQUEST, exception.getMessage()));
     }
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleException(Exception exception) {
         log.error("Unhandled exception", exception);
-        return ResponseEntity.status(ErrorCode.INTERNAL_SERVER_ERROR.status()).body(ErrorResponse.from(ErrorCode.INTERNAL_SERVER_ERROR));
+        return ResponseEntity.status(ErrorCode.INTERNAL_SERVER_ERROR.getStatus()).body(ErrorResponse.from(ErrorCode.INTERNAL_SERVER_ERROR));
     }
 }
