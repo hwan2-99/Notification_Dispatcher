@@ -17,15 +17,15 @@ public class ApiResponse<T> {
         this.data = data;
     }
 
-    public static ApiResponse<Void> success() {
+    public static ApiResponse<Void> ok() {
         return new ApiResponse<>(true, DEFAULT_SUCCESS_MESSAGE, null);
     }
 
-    public static <T> ApiResponse<T> success(T data) {
+    public static <T> ApiResponse<T> ok(T data) {
         return new ApiResponse<>(true, DEFAULT_SUCCESS_MESSAGE, data);
     }
 
-    public static <T> ApiResponse<T> success(String message, T data) {
+    public static <T> ApiResponse<T> ok(String message, T data) {
         return new ApiResponse<>(true, message, data);
     }
 
