@@ -1,4 +1,4 @@
-package com.notification.config;
+package com.example.config;
 
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Configuration;
@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 @Configuration
 @EnableJpaAuditing
-@EntityScan(basePackages = "com.notification.domain")
-@EnableJpaRepositories(basePackages = "com.notification")
+@EntityScan(basePackages = "com.example.notification.domain")
+@EnableJpaRepositories(basePackages = "com.example.notification.repository")
 public class JpaConfig {
 }

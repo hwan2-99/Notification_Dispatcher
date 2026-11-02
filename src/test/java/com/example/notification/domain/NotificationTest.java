@@ -1,4 +1,4 @@
-package com.notification.domain.notification;
+package com.example.notification.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;

@@ -1,6 +1,6 @@
-package com.notification.domain.notification;
+package com.example.notification.domain;
 
-import com.notification.domain.common.BaseEntity;
+import com.example.common.domain.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embedded;
 import jakarta.persistence.Entity;

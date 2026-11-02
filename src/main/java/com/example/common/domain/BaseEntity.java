@@ -1,4 +1,4 @@
-package com.notification.domain.common;
+package com.example.common.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;

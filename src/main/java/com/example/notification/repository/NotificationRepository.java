@@ -1,6 +1,6 @@
-package com.notification.repository;
+package com.example.notification.repository;
 
-import com.notification.domain.notification.Notification;
+import com.example.notification.domain.Notification;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 

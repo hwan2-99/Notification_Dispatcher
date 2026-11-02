@@ -1,4 +1,4 @@
-package com.notification.domain.notification;
+package com.example.notification.domain;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;

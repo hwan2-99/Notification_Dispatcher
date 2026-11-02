@@ -1,4 +1,4 @@
-package com.notification.common;
+package com.example.common.response;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

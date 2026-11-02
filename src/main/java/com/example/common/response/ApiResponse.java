@@ -1,4 +1,4 @@
-package com.notification.common;
+package com.example.common.response;
 
 import lombok.Getter;
 

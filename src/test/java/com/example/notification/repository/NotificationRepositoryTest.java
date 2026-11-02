@@ -1,11 +1,11 @@
-package com.notification.repository;
+package com.example.notification.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.notification.config.JpaConfig;
-import com.notification.domain.notification.Notification;
-import com.notification.domain.notification.NotificationChannel;
+import com.example.config.JpaConfig;
+import com.example.notification.domain.Notification;
+import com.example.notification.domain.NotificationChannel;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
