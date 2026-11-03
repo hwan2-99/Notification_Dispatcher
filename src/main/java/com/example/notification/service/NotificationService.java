@@ -4,7 +4,9 @@ import com.example.common.exception.ErrorCode;
 import com.example.notification.domain.Notification;
 import com.example.notification.dto.request.NotificationRequest;
 import com.example.notification.dto.response.NotificationResponse;
+import com.example.notification.event.NotificationEvent;
 import com.example.notification.exception.NotificationException;
+import com.example.notification.producer.NotificationProducer;
 import com.example.notification.repository.NotificationRepository;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
+    private final NotificationProducer notificationProducer;
 
     @Transactional
     public NotificationResponse register(NotificationRequest request) {
@@ -25,7 +28,9 @@ public class NotificationService {
         Notification notification = Notification.create(request.requestId(), request.recipient(), request.channel(), request.title(), request.content(), LocalDateTime.now());
 
         try {
-            return NotificationResponse.from(notificationRepository.save(notification));
+            Notification savedNotification = notificationRepository.save(notification);
+            notificationProducer.send(NotificationEvent.from(savedNotification));
+            return NotificationResponse.from(savedNotification);
         } catch (DataIntegrityViolationException exception) {
             throw new NotificationException(ErrorCode.DUPLICATE_NOTIFICATION);
         }

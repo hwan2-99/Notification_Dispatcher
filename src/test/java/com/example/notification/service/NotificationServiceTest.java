@@ -13,7 +13,9 @@ import com.example.notification.domain.NotificationChannel;
 import com.example.notification.domain.NotificationStatus;
 import com.example.notification.dto.request.NotificationRequest;
 import com.example.notification.dto.response.NotificationResponse;
+import com.example.notification.event.NotificationEvent;
 import com.example.notification.exception.NotificationException;
+import com.example.notification.producer.NotificationProducer;
 import com.example.notification.repository.NotificationRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -27,6 +29,9 @@ class NotificationServiceTest {
 
     @Mock
     private NotificationRepository notificationRepository;
+
+    @Mock
+    private NotificationProducer notificationProducer;
 
     @InjectMocks
     private NotificationService notificationService;
@@ -43,6 +48,7 @@ class NotificationServiceTest {
         assertThat(response.status()).isEqualTo(NotificationStatus.PENDING);
         assertThat(response.requestedAt()).isNotNull();
         verify(notificationRepository).save(any(Notification.class));
+        verify(notificationProducer).send(any(NotificationEvent.class));
     }
 
     @Test
@@ -53,6 +59,7 @@ class NotificationServiceTest {
         assertThatThrownBy(() -> notificationService.register(request))
                 .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
         verify(notificationRepository, never()).save(any(Notification.class));
+        verify(notificationProducer, never()).send(any(NotificationEvent.class));
     }
 
     @Test
@@ -63,6 +70,7 @@ class NotificationServiceTest {
 
         assertThatThrownBy(() -> notificationService.register(request))
                 .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
+        verify(notificationProducer, never()).send(any(NotificationEvent.class));
     }
 
     private NotificationRequest createRequest(String requestId) {
