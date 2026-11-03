@@ -1,0 +1,84 @@
+package com.example.domain.notification.entity;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class NotificationTest {
+
+    private static final String REQUEST_ID = "order-1001-payment-completed";
+    private static final String RECIPIENT = "user@example.com";
+    private static final String TITLE = "결제 완료";
+    private static final String CONTENT = "주문 결제가 완료되었습니다.";
+    private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2026, 11, 2, 12, 0);
+
+    @Nested
+    class Create {
+
+        @Test
+        void 알림_생성() {
+            Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
+
+            assertThat(notification.getId()).isNull();
+            assertThat(notification.getRequestId()).isEqualTo(REQUEST_ID);
+            assertThat(notification.getRecipient()).isEqualTo(RECIPIENT);
+            assertThat(notification.getChannel()).isEqualTo(NotificationChannel.EMAIL);
+            assertThat(notification.getTitle()).isEqualTo(TITLE);
+            assertThat(notification.getContent()).isEqualTo(CONTENT);
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PENDING);
+            assertThat(notification.getNotificationDate().getRequestedAt()).isEqualTo(REQUESTED_AT);
+            assertThat(notification.getNotificationDate().getSentAt()).isNull();
+        }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = {" ", "\t"})
+        void 요청_아이디가_없으면_알림을_생성할_수_없다(String requestId) {
+            assertThatThrownBy(() -> createNotification(requestId, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("requestId는 필수입니다.");
+        }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = {" ", "\t"})
+        void 수신자가_없으면_알림을_생성할_수_없다(String recipient) {
+            assertThatThrownBy(() -> createNotification(REQUEST_ID, recipient, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("recipient는 필수입니다.");
+        }
+
+        @Test
+        void 발송_채널이_없으면_알림을_생성할_수_없다() {
+            assertThatThrownBy(() -> createNotification(REQUEST_ID, RECIPIENT, null, CONTENT, REQUESTED_AT))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("channel은 필수입니다.");
+        }
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = {" ", "\t"})
+        void 내용이_없으면_알림을_생성할_수_없다(String content) {
+            assertThatThrownBy(() -> createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, content, REQUESTED_AT))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("content는 필수입니다.");
+        }
+
+        @Test
+        void 요청_일시가_없으면_알림을_생성할_수_없다() {
+            assertThatThrownBy(() -> createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, null))
+                    .isInstanceOf(NullPointerException.class)
+                    .hasMessage("requestedAt은 필수입니다.");
+        }
+    }
+
+    private Notification createNotification(String requestId, String recipient, NotificationChannel channel, String content, LocalDateTime requestedAt) {
+        return Notification.create(requestId, recipient, channel, TITLE, content, requestedAt);
+    }
+}

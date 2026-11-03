@@ -2,7 +2,7 @@ package com.example.common.handler;
 
 import com.example.common.response.ErrorResponse;
 import com.example.common.exception.ErrorCode;
-import com.example.notification.exception.NotificationException;
+import com.example.common.exception.NotificationException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.http.ResponseEntity;

@@ -7,7 +7,7 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 
 @Configuration
 @EnableJpaAuditing
-@EntityScan(basePackages = "com.example.notification.domain")
-@EnableJpaRepositories(basePackages = "com.example.notification.repository")
+@EntityScan(basePackages = "com.example.domain.notification.entity")
+@EnableJpaRepositories(basePackages = "com.example.domain.notification.repository")
 public class JpaConfig {
 }

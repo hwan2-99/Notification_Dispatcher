@@ -3,8 +3,8 @@ package com.example.common.handler;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.common.exception.ErrorCode;
+import com.example.common.exception.NotificationException;
 import com.example.common.response.ErrorResponse;
-import com.example.notification.exception.NotificationException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
