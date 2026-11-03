@@ -23,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,7 +33,7 @@ class NotificationServiceTest {
     private NotificationRepository notificationRepository;
 
     @Mock
-    private NotificationProducer notificationProducer;
+    private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private NotificationService notificationService;
@@ -49,7 +50,7 @@ class NotificationServiceTest {
         assertThat(response.status()).isEqualTo(NotificationStatus.PENDING);
         assertThat(response.requestedAt()).isNotNull();
         verify(notificationRepository).save(any(Notification.class));
-        verify(notificationProducer).send(any(NotificationEvent.class));
+        verify(eventPublisher).publishEvent(any(NotificationEvent.class));
     }
 
     @Test
@@ -60,7 +61,7 @@ class NotificationServiceTest {
         assertThatThrownBy(() -> notificationService.register(request))
                 .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
         verify(notificationRepository, never()).save(any(Notification.class));
-        verify(notificationProducer, never()).send(any(NotificationEvent.class));
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test
@@ -71,7 +72,7 @@ class NotificationServiceTest {
 
         assertThatThrownBy(() -> notificationService.register(request))
                 .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
-        verify(notificationProducer, never()).send(any(NotificationEvent.class));
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     @Test

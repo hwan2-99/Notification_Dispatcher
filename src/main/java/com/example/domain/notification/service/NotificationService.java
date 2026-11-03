@@ -10,6 +10,7 @@ import com.example.domain.notification.repository.NotificationRepository;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,7 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationService {
 
     private final NotificationRepository notificationRepository;
-    private final NotificationProducer notificationProducer;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional
     public NotificationResponse register(NotificationRequest request) {
@@ -30,7 +31,7 @@ public class NotificationService {
 
         try {
             Notification savedNotification = notificationRepository.save(notification);
-            notificationProducer.send(NotificationEvent.from(savedNotification));
+            eventPublisher.publishEvent(NotificationEvent.from(savedNotification));
             return NotificationResponse.from(savedNotification);
         } catch (DataIntegrityViolationException exception) {
             throw new NotificationException(ErrorCode.DUPLICATE_NOTIFICATION);
