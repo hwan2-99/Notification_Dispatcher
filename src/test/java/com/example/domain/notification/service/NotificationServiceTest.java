@@ -16,6 +16,8 @@ import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
 import com.example.domain.notification.entity.NotificationStatus;
 import com.example.domain.notification.repository.NotificationRepository;
+import java.time.LocalDateTime;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -72,7 +74,46 @@ class NotificationServiceTest {
         verify(notificationProducer, never()).send(any(NotificationEvent.class));
     }
 
+    @Test
+    void 대기_중인_알림을_발송하면_발송_완료_상태가_된다() {
+        Notification notification = createNotification("order-1001-payment-completed");
+        NotificationEvent event = NotificationEvent.from(notification);
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
+
+        notificationService.send(event);
+
+        assertThat(notification.isSent()).isTrue();
+        assertThat(notification.getNotificationDate().getSentAt()).isNotNull();
+    }
+
+    @Test
+    void 이미_발송된_알림은_중복_발송하지_않는다() {
+        Notification notification = createNotification("order-1001-payment-completed");
+        LocalDateTime firstSentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
+        notification.markAsSent(firstSentAt);
+        NotificationEvent event = NotificationEvent.from(notification);
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
+
+        notificationService.send(event);
+
+        assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(firstSentAt);
+    }
+
+    @Test
+    void 등록되지_않은_알림은_발송할_수_없다() {
+        Notification notification = createNotification("order-1001-payment-completed");
+        NotificationEvent event = NotificationEvent.from(notification);
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> notificationService.send(event))
+                .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOTIFICATION_NOT_FOUND));
+    }
+
     private NotificationRequest createRequest(String requestId) {
         return new NotificationRequest(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
+    }
+
+    private Notification createNotification(String requestId) {
+        return Notification.create(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", LocalDateTime.of(2026, 11, 3, 11, 0));
     }
 }

@@ -26,4 +26,8 @@ public class NotificationDate {
     static NotificationDate create(LocalDateTime requestedAt) {
         return new NotificationDate(requestedAt);
     }
+
+    void markAsSent(LocalDateTime sentAt) {
+        this.sentAt = Objects.requireNonNull(sentAt, "sentAt은 필수입니다.");
+    }
 }

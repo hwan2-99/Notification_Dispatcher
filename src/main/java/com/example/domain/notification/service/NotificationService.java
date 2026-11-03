@@ -9,11 +9,13 @@ import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.repository.NotificationRepository;
 import java.time.LocalDateTime;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
+@Slf4j
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class NotificationService {
@@ -33,6 +35,19 @@ public class NotificationService {
         } catch (DataIntegrityViolationException exception) {
             throw new NotificationException(ErrorCode.DUPLICATE_NOTIFICATION);
         }
+    }
+
+    @Transactional
+    public void send(NotificationEvent event) {
+        Notification notification = notificationRepository.findByRequestId(event.requestId())
+                .orElseThrow(() -> new NotificationException(ErrorCode.NOTIFICATION_NOT_FOUND));
+
+        if (notification.isSent()) {
+            return;
+        }
+
+        log.info("[MOCK NOTIFICATION SENT] requestId={}, recipient={}, channel={}, content={}", event.requestId(), event.recipient(), event.channel(), event.content());
+        notification.markAsSent(LocalDateTime.now());
     }
 
     private void validateDuplicateRequest(String requestId) {

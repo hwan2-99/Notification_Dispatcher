@@ -70,6 +70,19 @@ public class Notification extends BaseEntity {
         return new Notification(requestId, recipient, channel, title, content, requestedAt);
     }
 
+    public boolean isSent() {
+        return status == NotificationStatus.SENT;
+    }
+
+    public void markAsSent(LocalDateTime sentAt) {
+        if (isSent()) {
+            return;
+        }
+
+        notificationDate.markAsSent(sentAt);
+        status = NotificationStatus.SENT;
+    }
+
     private void validate() {
         validateRequestId();
         validateHasRecipient();

@@ -78,6 +78,33 @@ class NotificationTest {
         }
     }
 
+    @Nested
+    class Send {
+
+        @Test
+        void 알림_발송을_완료하면_발송_상태와_시각이_기록된다() {
+            Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
+            LocalDateTime sentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
+
+            notification.markAsSent(sentAt);
+
+            assertThat(notification.isSent()).isTrue();
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.SENT);
+            assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(sentAt);
+        }
+
+        @Test
+        void 이미_발송된_알림은_발송_시각을_변경하지_않는다() {
+            Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
+            LocalDateTime firstSentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
+            notification.markAsSent(firstSentAt);
+
+            notification.markAsSent(LocalDateTime.of(2026, 11, 3, 12, 1));
+
+            assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(firstSentAt);
+        }
+    }
+
     private Notification createNotification(String requestId, String recipient, NotificationChannel channel, String content, LocalDateTime requestedAt) {
         return Notification.create(requestId, recipient, channel, TITLE, content, requestedAt);
     }
