@@ -1,10 +1,8 @@
-package com.example.common.handler;
+package com.example.global.exception;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.common.exception.ErrorCode;
-import com.example.common.exception.NotificationException;
-import com.example.common.response.ErrorResponse;
+import com.example.global.response.ErrorResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -14,10 +12,10 @@ class GlobalExceptionHandlerTest {
     private final GlobalExceptionHandler handler = new GlobalExceptionHandler();
 
     @Test
-    void 알림_예외을_에러_응답으로_변환할_수_있다() {
-        NotificationException exception = new NotificationException(ErrorCode.NOTIFICATION_NOT_FOUND);
+    void 비즈니스_예외을_에러_응답으로_변환할_수_있다() {
+        BusinessException exception = new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND);
 
-        ResponseEntity<ErrorResponse> response = handler.handleNotificationException(exception);
+        ResponseEntity<ErrorResponse> response = handler.handleBusinessException(exception);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getBody()).isNotNull();

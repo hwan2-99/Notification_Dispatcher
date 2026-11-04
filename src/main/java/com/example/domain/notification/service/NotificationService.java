@@ -1,7 +1,7 @@
 package com.example.domain.notification.service;
 
-import com.example.common.exception.ErrorCode;
-import com.example.common.exception.NotificationException;
+import com.example.global.exception.BusinessException;
+import com.example.global.exception.ErrorCode;
 import com.example.domain.notification.dto.event.NotificationEvent;
 import com.example.domain.notification.dto.request.NotificationRequest;
 import com.example.domain.notification.dto.response.NotificationResponse;
@@ -34,14 +34,14 @@ public class NotificationService {
             eventPublisher.publishEvent(NotificationEvent.from(savedNotification));
             return NotificationResponse.from(savedNotification);
         } catch (DataIntegrityViolationException exception) {
-            throw new NotificationException(ErrorCode.DUPLICATE_NOTIFICATION);
+            throw new BusinessException(ErrorCode.DUPLICATE_NOTIFICATION);
         }
     }
 
     @Transactional
     public void send(NotificationEvent event) {
         Notification notification = notificationRepository.findByRequestId(event.requestId())
-                .orElseThrow(() -> new NotificationException(ErrorCode.NOTIFICATION_NOT_FOUND));
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
 
         if (notification.isSent()) {
             return;
@@ -53,7 +53,7 @@ public class NotificationService {
 
     private void validateDuplicateRequest(String requestId) {
         if (notificationRepository.existsByRequestId(requestId)) {
-            throw new NotificationException(ErrorCode.DUPLICATE_NOTIFICATION);
+            throw new BusinessException(ErrorCode.DUPLICATE_NOTIFICATION);
         }
     }
 }

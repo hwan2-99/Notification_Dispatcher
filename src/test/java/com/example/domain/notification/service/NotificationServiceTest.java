@@ -7,8 +7,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.common.exception.ErrorCode;
-import com.example.common.exception.NotificationException;
+import com.example.global.exception.BusinessException;
+import com.example.global.exception.ErrorCode;
 import com.example.domain.notification.dto.event.NotificationEvent;
 import com.example.domain.notification.dto.request.NotificationRequest;
 import com.example.domain.notification.dto.response.NotificationResponse;
@@ -59,7 +59,7 @@ class NotificationServiceTest {
         when(notificationRepository.existsByRequestId(request.requestId())).thenReturn(true);
 
         assertThatThrownBy(() -> notificationService.register(request))
-                .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
         verify(notificationRepository, never()).save(any(Notification.class));
         verify(eventPublisher, never()).publishEvent(any());
     }
@@ -71,7 +71,7 @@ class NotificationServiceTest {
         when(notificationRepository.save(any(Notification.class))).thenThrow(new DataIntegrityViolationException("duplicate requestId"));
 
         assertThatThrownBy(() -> notificationService.register(request))
-                .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
         verify(eventPublisher, never()).publishEvent(any());
     }
 
@@ -107,7 +107,7 @@ class NotificationServiceTest {
         when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> notificationService.send(event))
-                .isInstanceOfSatisfying(NotificationException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOTIFICATION_NOT_FOUND));
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOTIFICATION_NOT_FOUND));
     }
 
     private NotificationRequest createRequest(String requestId) {

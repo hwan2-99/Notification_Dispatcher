@@ -7,7 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.example.common.handler.GlobalExceptionHandler;
+import com.example.global.exception.GlobalExceptionHandler;
 import com.example.domain.notification.dto.request.NotificationRequest;
 import com.example.domain.notification.dto.response.NotificationResponse;
 import com.example.domain.notification.entity.NotificationChannel;

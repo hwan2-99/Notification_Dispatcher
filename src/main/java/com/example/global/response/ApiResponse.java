@@ -1,4 +1,4 @@
-package com.example.common.response;
+package com.example.global.response;
 
 import lombok.Getter;
 

@@ -1,8 +1,8 @@
-package com.example.common.response;
+package com.example.global.response;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.example.common.exception.ErrorCode;
+import com.example.global.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 
 class ErrorResponseTest {

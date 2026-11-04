@@ -1,4 +1,4 @@
-package com.example.config;
+package com.example.global.config;
 
 import org.springframework.boot.persistence.autoconfigure.EntityScan;
 import org.springframework.context.annotation.Configuration;

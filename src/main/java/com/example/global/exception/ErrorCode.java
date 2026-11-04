@@ -1,4 +1,4 @@
-package com.example.common.exception;
+package com.example.global.exception;
 
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;

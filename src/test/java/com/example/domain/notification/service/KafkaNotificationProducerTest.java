@@ -2,7 +2,7 @@ package com.example.domain.notification.service;
 
 import static org.mockito.Mockito.verify;
 
-import com.example.config.KafkaConfig;
+import com.example.global.config.KafkaConfig;
 import com.example.domain.notification.dto.event.NotificationEvent;
 import com.example.domain.notification.entity.NotificationChannel;
 import java.time.LocalDateTime;

@@ -1,6 +1,6 @@
 package com.example.domain.notification.controller;
 
-import com.example.common.response.ApiResponse;
+import com.example.global.response.ApiResponse;
 import com.example.domain.notification.dto.request.NotificationRequest;
 import com.example.domain.notification.dto.response.NotificationResponse;
 import com.example.domain.notification.service.NotificationService;

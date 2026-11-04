@@ -1,4 +1,4 @@
-package com.example.common.domain;
+package com.example.global.entity;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.EntityListeners;

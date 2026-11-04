@@ -1,6 +1,6 @@
 package com.example.domain.notification.service;
 
-import com.example.config.KafkaConfig;
+import com.example.global.config.KafkaConfig;
 import com.example.domain.notification.dto.event.NotificationEvent;
 import lombok.RequiredArgsConstructor;
 import org.springframework.kafka.core.KafkaTemplate;

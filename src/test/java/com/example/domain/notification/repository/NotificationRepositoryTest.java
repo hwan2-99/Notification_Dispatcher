@@ -3,7 +3,7 @@ package com.example.domain.notification.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.example.config.JpaConfig;
+import com.example.global.config.JpaConfig;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
 import java.time.LocalDateTime;

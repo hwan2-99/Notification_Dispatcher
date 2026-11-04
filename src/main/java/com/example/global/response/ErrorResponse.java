@@ -1,6 +1,6 @@
-package com.example.common.response;
+package com.example.global.response;
 
-import com.example.common.exception.ErrorCode;
+import com.example.global.exception.ErrorCode;
 import lombok.Getter;
 
 @Getter
