@@ -17,6 +17,4 @@ public @interface Idempotent {
     long expiration() default 5L;
 
     TimeUnit timeUnit() default TimeUnit.MINUTES;
-
-    Class<? extends RuntimeException> exceptionOnDuplicate() default RuntimeException.class;
 }

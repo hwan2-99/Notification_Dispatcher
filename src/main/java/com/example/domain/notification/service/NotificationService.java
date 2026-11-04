@@ -1,5 +1,6 @@
 package com.example.domain.notification.service;
 
+import com.example.global.aop.Idempotent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import com.example.domain.notification.dto.event.NotificationEvent;
@@ -8,6 +9,7 @@ import com.example.domain.notification.dto.response.NotificationResponse;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.repository.NotificationRepository;
 import java.time.LocalDateTime;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -24,6 +26,7 @@ public class NotificationService {
     private final NotificationRepository notificationRepository;
     private final ApplicationEventPublisher eventPublisher;
 
+    @Idempotent(prefix = "notification:register:", key = "#request.requestId()", expiration = 5, timeUnit = TimeUnit.MINUTES)
     @Transactional
     public NotificationResponse register(NotificationRequest request) {
         validateDuplicateRequest(request.requestId());
