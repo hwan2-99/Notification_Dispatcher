@@ -10,4 +10,6 @@ public interface NotificationRepository {
     Optional<Notification> findByRequestId(String requestId);
 
     boolean existsByRequestId(String requestId);
+
+    boolean claimForSending(String requestId);
 }

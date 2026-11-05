@@ -45,6 +45,10 @@ public class Notification {
             return;
         }
 
+        if (status != NotificationStatus.PROCESSING) {
+            throw new IllegalStateException("PROCESSING 상태에서만 발송을 완료할 수 있습니다.");
+        }
+
         notificationDate.markAsSent(sentAt);
         status = NotificationStatus.SENT;
     }

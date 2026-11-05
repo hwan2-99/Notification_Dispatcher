@@ -78,29 +78,44 @@ class NotificationServiceTest {
 
     @Test
     void 대기_중인_알림을_발송하면_발송_완료_상태가_된다() {
-        Notification notification = createNotification("order-1001-payment-completed");
-        NotificationEvent event = NotificationEvent.from(notification);
-        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
+        Notification pendingNotification = createNotification("order-1001-payment-completed");
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = NotificationEvent.from(pendingNotification);
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
+        when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
 
         notificationService.send(event);
 
-        assertThat(notification.isSent()).isTrue();
-        assertThat(notification.getNotificationDate().getSentAt()).isNotNull();
-        verify(notificationSender).send(notification);
-        verify(notificationRepository).save(notification);
+        assertThat(processingNotification.isSent()).isTrue();
+        assertThat(processingNotification.getNotificationDate().getSentAt()).isNotNull();
+        verify(notificationSender).send(processingNotification);
+        verify(notificationRepository).save(processingNotification);
+    }
+
+    @Test
+    void 다른_소비자가_알림을_선점했으면_중복_발송하지_않는다() {
+        Notification notification = createNotification("order-1001-payment-completed");
+        NotificationEvent event = NotificationEvent.from(notification);
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
+        when(notificationRepository.claimForSending(event.requestId())).thenReturn(false);
+
+        notificationService.send(event);
+
+        verify(notificationSender, never()).send(any());
+        verify(notificationRepository, never()).save(any());
     }
 
     @Test
     void 이미_발송된_알림은_중복_발송하지_않는다() {
-        Notification notification = createNotification("order-1001-payment-completed");
         LocalDateTime firstSentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
-        notification.markAsSent(firstSentAt);
+        Notification notification = restoreNotification(NotificationStatus.SENT, firstSentAt);
         NotificationEvent event = NotificationEvent.from(notification);
         when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
 
         notificationService.send(event);
 
         assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(firstSentAt);
+        verify(notificationRepository, never()).claimForSending(any());
         verify(notificationSender, never()).send(any());
         verify(notificationRepository, never()).save(any());
     }
@@ -121,5 +136,9 @@ class NotificationServiceTest {
 
     private Notification createNotification(String requestId) {
         return Notification.create(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", LocalDateTime.of(2026, 11, 3, 11, 0));
+    }
+
+    private Notification restoreNotification(NotificationStatus status, LocalDateTime sentAt) {
+        return Notification.restore(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", status, LocalDateTime.of(2026, 11, 3, 11, 0), sentAt);
     }
 }

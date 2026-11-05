@@ -22,7 +22,7 @@ import lombok.NoArgsConstructor;
 @Entity
 @Table(name = "notifications", uniqueConstraints = @UniqueConstraint(name = "uk_notifications_request_id", columnNames = "request_id"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class NotificationJpaEntity extends BaseEntity {
+public class NotificationEntity extends BaseEntity {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -49,9 +49,9 @@ public class NotificationJpaEntity extends BaseEntity {
     private NotificationStatus status;
 
     @Embedded
-    private NotificationDateJpaValue notificationDate;
+    private NotificationDateValue notificationDate;
 
-    private NotificationJpaEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDateJpaValue notificationDate) {
+    private NotificationEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDateValue notificationDate) {
         this.id = id;
         this.requestId = requestId;
         this.recipient = recipient;
@@ -62,9 +62,9 @@ public class NotificationJpaEntity extends BaseEntity {
         this.notificationDate = notificationDate;
     }
 
-    public static NotificationJpaEntity from(Notification notification) {
-        NotificationDateJpaValue notificationDate = NotificationDateJpaValue.of(notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt());
-        return new NotificationJpaEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate);
+    public static NotificationEntity from(Notification notification) {
+        NotificationDateValue notificationDate = NotificationDateValue.of(notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt());
+        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate);
     }
 
     public Notification toDomain() {

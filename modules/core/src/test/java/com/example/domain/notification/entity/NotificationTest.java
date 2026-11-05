@@ -83,7 +83,7 @@ class NotificationTest {
 
         @Test
         void 알림_발송을_완료하면_발송_상태와_시각이_기록된다() {
-            Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
+            Notification notification = createProcessingNotification();
             LocalDateTime sentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
 
             notification.markAsSent(sentAt);
@@ -95,7 +95,7 @@ class NotificationTest {
 
         @Test
         void 이미_발송된_알림은_발송_시각을_변경하지_않는다() {
-            Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
+            Notification notification = createProcessingNotification();
             LocalDateTime firstSentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
             notification.markAsSent(firstSentAt);
 
@@ -103,9 +103,22 @@ class NotificationTest {
 
             assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(firstSentAt);
         }
+
+        @Test
+        void 대기_중인_알림은_바로_발송_완료할_수_없다() {
+            Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
+
+            assertThatThrownBy(() -> notification.markAsSent(LocalDateTime.of(2026, 11, 3, 12, 0)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("PROCESSING 상태에서만 발송을 완료할 수 있습니다.");
+        }
     }
 
     private Notification createNotification(String requestId, String recipient, NotificationChannel channel, String content, LocalDateTime requestedAt) {
         return Notification.create(requestId, recipient, channel, TITLE, content, requestedAt);
+    }
+
+    private Notification createProcessingNotification() {
+        return Notification.restore(1L, REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, TITLE, CONTENT, NotificationStatus.PROCESSING, REQUESTED_AT, null);
     }
 }

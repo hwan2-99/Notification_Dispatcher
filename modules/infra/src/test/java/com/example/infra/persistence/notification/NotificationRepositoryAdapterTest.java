@@ -3,20 +3,26 @@ package com.example.infra.persistence.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
+import com.example.domain.notification.entity.NotificationStatus;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import com.example.infra.config.JpaConfig;
 import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.ContextConfiguration;
+import org.springframework.test.context.transaction.TestTransaction;
 
 @DataJpaTest
 @ContextConfiguration(classes = NotificationRepositoryAdapterTest.TestApplication.class)
@@ -27,10 +33,20 @@ class NotificationRepositoryAdapterTest {
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2026, 11, 2, 12, 0);
 
     @Autowired
-    private NotificationRepository notificationRepository;
+    private com.example.domain.notification.application.port.out.NotificationRepository notificationRepository;
 
     @Autowired
-    private NotificationJpaRepository notificationJpaRepository;
+    private NotificationRepository notificationJpaRepository;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    @AfterEach
+    void tearDown() {
+        if (!TestTransaction.isActive()) {
+            notificationJpaRepository.deleteAll();
+        }
+    }
 
     @Test
     void 알림을_저장하고_요청_아이디로_조회할_수_있다() {
@@ -38,7 +54,7 @@ class NotificationRepositoryAdapterTest {
 
         Notification savedNotification = notificationRepository.save(notification);
         Notification foundNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
-        NotificationJpaEntity persistedEntity = notificationJpaRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        NotificationEntity persistedEntity = notificationJpaRepository.findByRequestId(REQUEST_ID).orElseThrow();
 
         assertThat(savedNotification.getId()).isNotNull();
         assertThat(foundNotification.getId()).isEqualTo(savedNotification.getId());
@@ -60,7 +76,9 @@ class NotificationRepositoryAdapterTest {
 
     @Test
     void 알림_발송_상태를_저장할_수_있다() {
-        Notification notification = notificationRepository.save(createNotification());
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID)).isTrue();
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime sentAt = LocalDateTime.of(2026, 11, 2, 12, 1);
         notification.markAsSent(sentAt);
 
@@ -69,6 +87,34 @@ class NotificationRepositoryAdapterTest {
 
         assertThat(foundNotification.isSent()).isTrue();
         assertThat(foundNotification.getNotificationDate().getSentAt()).isEqualTo(sentAt);
+    }
+
+    @Test
+    void 대기_중인_알림은_한_번만_선점할_수_있다() {
+        notificationRepository.save(createNotification());
+
+        boolean firstClaim = notificationRepository.claimForSending(REQUEST_ID);
+        boolean secondClaim = notificationRepository.claimForSending(REQUEST_ID);
+        Notification claimedNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+
+        assertThat(firstClaim).isTrue();
+        assertThat(secondClaim).isFalse();
+        assertThat(claimedNotification.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    void 발송_처리_트랜잭션이_실패하면_선점_상태가_롤백된다() {
+        notificationRepository.save(createNotification());
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+
+        assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
+            assertThat(notificationRepository.claimForSending(REQUEST_ID)).isTrue();
+            throw new IllegalStateException("발송 실패");
+        })).isInstanceOf(IllegalStateException.class);
+
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PENDING);
     }
 
     @Test

@@ -1,7 +1,7 @@
 package com.example.infra.persistence.notification;
 
-import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.entity.Notification;
+import com.example.domain.notification.entity.NotificationStatus;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.util.Optional;
@@ -11,14 +11,15 @@ import org.springframework.stereotype.Repository;
 
 @Repository
 @RequiredArgsConstructor
-public class NotificationRepositoryAdapter implements NotificationRepository {
+public class NotificationRepositoryAdapter implements
+        com.example.domain.notification.application.port.out.NotificationRepository {
 
-    private final NotificationJpaRepository notificationJpaRepository;
+    private final NotificationRepository notificationJpaRepository;
 
     @Override
     public Notification save(Notification notification) {
         try {
-            NotificationJpaEntity savedEntity = notificationJpaRepository.saveAndFlush(NotificationJpaEntity.from(notification));
+            NotificationEntity savedEntity = notificationJpaRepository.saveAndFlush(NotificationEntity.from(notification));
             return savedEntity.toDomain();
         } catch (DataIntegrityViolationException exception) {
             throw new BusinessException(ErrorCode.DUPLICATE_NOTIFICATION);
@@ -27,11 +28,17 @@ public class NotificationRepositoryAdapter implements NotificationRepository {
 
     @Override
     public Optional<Notification> findByRequestId(String requestId) {
-        return notificationJpaRepository.findByRequestId(requestId).map(NotificationJpaEntity::toDomain);
+        return notificationJpaRepository.findByRequestId(requestId).map(NotificationEntity::toDomain);
     }
 
     @Override
     public boolean existsByRequestId(String requestId) {
         return notificationJpaRepository.existsByRequestId(requestId);
+    }
+
+    @Override
+    public boolean claimForSending(String requestId) {
+        int updatedRows = notificationJpaRepository.updateStatusIfCurrent(requestId, NotificationStatus.PENDING, NotificationStatus.PROCESSING);
+        return updatedRows == 1;
     }
 }

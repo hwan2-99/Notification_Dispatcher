@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 @Getter
 @Embeddable
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class NotificationDateJpaValue {
+public class NotificationDateValue {
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime requestedAt;
@@ -18,12 +18,12 @@ public class NotificationDateJpaValue {
     @Column
     private LocalDateTime sentAt;
 
-    private NotificationDateJpaValue(LocalDateTime requestedAt, LocalDateTime sentAt) {
+    private NotificationDateValue(LocalDateTime requestedAt, LocalDateTime sentAt) {
         this.requestedAt = requestedAt;
         this.sentAt = sentAt;
     }
 
-    public static NotificationDateJpaValue of(LocalDateTime requestedAt, LocalDateTime sentAt) {
-        return new NotificationDateJpaValue(requestedAt, sentAt);
+    public static NotificationDateValue of(LocalDateTime requestedAt, LocalDateTime sentAt) {
+        return new NotificationDateValue(requestedAt, sentAt);
     }
 }

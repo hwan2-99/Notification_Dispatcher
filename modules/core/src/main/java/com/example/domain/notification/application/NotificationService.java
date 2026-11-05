@@ -46,9 +46,15 @@ public class NotificationService implements RegisterNotificationUseCase, SendNot
             return;
         }
 
-        notificationSender.send(notification);
-        notification.markAsSent(LocalDateTime.now());
-        notificationRepository.save(notification);
+        if (!notificationRepository.claimForSending(event.requestId())) {
+            return;
+        }
+
+        Notification claimedNotification = notificationRepository.findByRequestId(event.requestId())
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
+        notificationSender.send(claimedNotification);
+        claimedNotification.markAsSent(LocalDateTime.now());
+        notificationRepository.save(claimedNotification);
     }
 
     private void validateDuplicateRequest(String requestId) {
