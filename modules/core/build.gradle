@@ -1,0 +1,8 @@
+description = '알림 도메인과 애플리케이션 핵심 로직'
+
+dependencies {
+	implementation 'org.springframework:spring-context'
+	implementation 'org.springframework:spring-tx'
+
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+}

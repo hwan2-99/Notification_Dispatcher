@@ -1,0 +1,18 @@
+plugins {
+	id 'org.springframework.boot'
+}
+
+description = '알림 REST API와 애플리케이션 실행 모듈'
+
+dependencies {
+	implementation project(':core')
+	runtimeOnly project(':infra')
+
+	implementation 'org.springframework.boot:spring-boot-h2console'
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
+
+	testImplementation project(':infra')
+	testImplementation 'org.springframework.boot:spring-boot-starter-test'
+	testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
+}
