@@ -93,6 +93,7 @@ POST /notifications
 - 토픽: `notification.requested.v1`
 - 파티션: 3개
 - Kafka Key: `requestId`
+- 이벤트 본문에는 `requestId`만 전달하고, Consumer가 DB에서 발송 정보를 조회하는 Thin Event 방식을 사용합니다.
 - Producer는 DB 트랜잭션이 커밋된 후 이벤트를 발행합니다.
 - Consumer는 `requestId`로 알림을 조회하고 Mock 발송을 수행합니다.
 - Consumer는 `PENDING → PROCESSING` 조건부 UPDATE에 성공한 경우에만 발송합니다.

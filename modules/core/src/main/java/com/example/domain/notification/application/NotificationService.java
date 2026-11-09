@@ -38,7 +38,7 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
 
         Notification notification = Notification.create(command.requestId(), command.recipient(), command.channel(), command.title(), command.content(), LocalDateTime.now());
         Notification savedNotification = notificationRepository.save(notification);
-        eventPublisher.publish(NotificationEvent.from(savedNotification));
+        eventPublisher.publish(new NotificationEvent(savedNotification.getRequestId()));
         return NotificationResult.from(savedNotification);
     }
 

@@ -116,7 +116,7 @@ class NotificationServiceTest {
     void 대기_중인_알림을_발송하면_발송_완료_상태가_된다() {
         Notification pendingNotification = createNotification("order-1001-payment-completed");
         Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
-        NotificationEvent event = NotificationEvent.from(pendingNotification);
+        NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
         when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
         when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
 
@@ -131,7 +131,7 @@ class NotificationServiceTest {
     @Test
     void 다른_소비자가_알림을_선점했으면_중복_발송하지_않는다() {
         Notification notification = createNotification("order-1001-payment-completed");
-        NotificationEvent event = NotificationEvent.from(notification);
+        NotificationEvent event = new NotificationEvent(notification.getRequestId());
         when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
         when(notificationRepository.claimForSending(event.requestId())).thenReturn(false);
 
@@ -145,7 +145,7 @@ class NotificationServiceTest {
     void 이미_발송된_알림은_중복_발송하지_않는다() {
         LocalDateTime firstSentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
         Notification notification = restoreNotification(NotificationStatus.SENT, firstSentAt);
-        NotificationEvent event = NotificationEvent.from(notification);
+        NotificationEvent event = new NotificationEvent(notification.getRequestId());
         when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
 
         notificationService.send(event);
@@ -159,7 +159,7 @@ class NotificationServiceTest {
     @Test
     void 등록되지_않은_알림은_발송할_수_없다() {
         Notification notification = createNotification("order-1001-payment-completed");
-        NotificationEvent event = NotificationEvent.from(notification);
+        NotificationEvent event = new NotificationEvent(notification.getRequestId());
         when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> notificationService.send(event))
