@@ -63,4 +63,37 @@ class NotificationControllerTest {
 
         verifyNoInteractions(registerNotificationUseCase);
     }
+
+    @Test
+    void 지원하지_않는_알림_채널은_잘못된_요청으로_응답한다() throws Exception {
+        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"recipient\":\"user@example.com\",\"channel\":\"UNKNOWN\",\"title\":\"결제 완료\",\"content\":\"주문 결제가 완료되었습니다.\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("COMMON_001"))
+                .andExpect(jsonPath("$.message").value("잘못된 요청입니다."));
+
+        verifyNoInteractions(registerNotificationUseCase);
+    }
+
+    @Test
+    void 형식이_잘못된_JSON은_잘못된_요청으로_응답한다() throws Exception {
+        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"request-1\","))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("COMMON_001"))
+                .andExpect(jsonPath("$.message").value("잘못된 요청입니다."));
+
+        verifyNoInteractions(registerNotificationUseCase);
+    }
+
+    @Test
+    void 요청_본문이_비어있으면_잘못된_요청으로_응답한다() throws Exception {
+        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("COMMON_001"))
+                .andExpect(jsonPath("$.message").value("잘못된 요청입니다."));
+
+        verifyNoInteractions(registerNotificationUseCase);
+    }
 }
