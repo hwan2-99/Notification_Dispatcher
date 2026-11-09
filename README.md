@@ -99,6 +99,10 @@ POST /notifications
 - Consumer는 `PENDING → PROCESSING` 조건부 UPDATE에 성공한 경우에만 발송합니다.
 - 이미 다른 Consumer가 선점했거나 `SENT`인 알림은 다시 발송하지 않습니다.
 
+#### DB 저장과 Kafka 발행의 원자성 한계
+
+알림 정보는 DB 트랜잭션이 커밋된 이후 Kafka에 비동기로 발행합니다. 따라서 DB에는 알림이 `PENDING`으로 저장됐지만 Kafka 발행이 실패해 Consumer가 이벤트를 받지 못하는 상태가 발생할 수 있습니다.
+현재는 `KafkaTemplate.send()`의 비동기 결과를 확인하고, 발행에 실패한 `requestId`와 토픽, 예외 정보를 로그로 남겨 누락된 요청을 추적할 수 있도록 했습니다. 발행 성공 시에도 `requestId`, 파티션, 오프셋을 기록합니다. 다만 로그 기록만으로 자동 복구되지는 않기 때문에 추적한 로그를 이용해 복구하는 로직을 추가할 예정입니다.
 Mock 발송 로그는 다음 형식으로 출력됩니다.
 
 ```text
