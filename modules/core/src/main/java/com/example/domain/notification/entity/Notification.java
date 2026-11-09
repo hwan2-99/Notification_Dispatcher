@@ -40,6 +40,13 @@ public class Notification {
         return status == NotificationStatus.SENT;
     }
 
+    public boolean hasSameRequest(String recipient, NotificationChannel channel, String title, String content) {
+        return Objects.equals(this.recipient, recipient)
+                && this.channel == channel
+                && Objects.equals(this.title, title)
+                && Objects.equals(this.content, content);
+    }
+
     public void markAsSent(LocalDateTime sentAt) {
         if (isSent()) {
             return;

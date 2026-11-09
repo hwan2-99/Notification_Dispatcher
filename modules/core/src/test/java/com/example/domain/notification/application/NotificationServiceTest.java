@@ -42,7 +42,7 @@ class NotificationServiceTest {
     @Test
     void 알림_발송_요청을_등록할_수_있다() {
         RegisterNotificationCommand command = createCommand("order-1001-payment-completed");
-        when(notificationRepository.existsByRequestId(command.requestId())).thenReturn(false);
+        when(notificationRepository.findByRequestId(command.requestId())).thenReturn(Optional.empty());
         when(notificationRepository.save(any(Notification.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         NotificationResult result = notificationService.register(command);
@@ -55,12 +55,28 @@ class NotificationServiceTest {
     }
 
     @Test
-    void 이미_등록된_요청_아이디로_알림을_중복_등록할_수_없다() {
+    void 동일한_요청을_다시_등록하면_기존_접수_결과를_반환한다() {
         RegisterNotificationCommand command = createCommand("order-1001-payment-completed");
-        when(notificationRepository.existsByRequestId(command.requestId())).thenReturn(true);
+        Notification existingNotification = restoreNotification(NotificationStatus.PENDING, null);
+        when(notificationRepository.findByRequestId(command.requestId())).thenReturn(Optional.of(existingNotification));
+
+        NotificationResult result = notificationService.register(command);
+
+        assertThat(result.id()).isEqualTo(existingNotification.getId());
+        assertThat(result.requestId()).isEqualTo(command.requestId());
+        assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
+        verify(notificationRepository, never()).save(any(Notification.class));
+        verify(eventPublisher, never()).publish(any());
+    }
+
+    @Test
+    void 동일한_요청_아이디에_다른_내용을_등록하면_충돌_예외가_발생한다() {
+        RegisterNotificationCommand command = new RegisterNotificationCommand("order-1001-payment-completed", "other@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
+        Notification existingNotification = restoreNotification(NotificationStatus.PENDING, null);
+        when(notificationRepository.findByRequestId(command.requestId())).thenReturn(Optional.of(existingNotification));
 
         assertThatThrownBy(() -> notificationService.register(command))
-                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_CONFLICT));
         verify(notificationRepository, never()).save(any(Notification.class));
         verify(eventPublisher, never()).publish(any());
     }
@@ -68,12 +84,32 @@ class NotificationServiceTest {
     @Test
     void 동시_요청으로_중복_저장이_발생하면_중복_알림_예외로_변환한다() {
         RegisterNotificationCommand command = createCommand("order-1001-payment-completed");
-        when(notificationRepository.existsByRequestId(command.requestId())).thenReturn(false);
+        when(notificationRepository.findByRequestId(command.requestId())).thenReturn(Optional.empty());
         when(notificationRepository.save(any(Notification.class))).thenThrow(new BusinessException(ErrorCode.DUPLICATE_NOTIFICATION));
 
         assertThatThrownBy(() -> notificationService.register(command))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
         verify(eventPublisher, never()).publish(any());
+    }
+
+    @Test
+    void 요청_아이디로_접수된_알림을_조회할_수_있다() {
+        Notification notification = restoreNotification(NotificationStatus.PENDING, null);
+        when(notificationRepository.findByRequestId(notification.getRequestId())).thenReturn(Optional.of(notification));
+
+        NotificationResult result = notificationService.getByRequestId(notification.getRequestId());
+
+        assertThat(result.id()).isEqualTo(notification.getId());
+        assertThat(result.requestId()).isEqualTo(notification.getRequestId());
+        assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
+    }
+
+    @Test
+    void 접수되지_않은_요청_아이디로_알림을_조회할_수_없다() {
+        when(notificationRepository.findByRequestId("unknown-request")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> notificationService.getByRequestId("unknown-request"))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOTIFICATION_NOT_FOUND));
     }
 
     @Test

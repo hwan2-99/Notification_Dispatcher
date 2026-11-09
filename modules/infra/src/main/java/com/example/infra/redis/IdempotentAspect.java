@@ -36,15 +36,14 @@ public class IdempotentAspect {
         }
 
         if (!acquired) {
-            log.info("중복 알림 등록 요청을 차단했습니다. key={}", idempotentKey);
+            log.info("처리 중인 알림 등록 요청을 차단했습니다. key={}", idempotentKey);
             throw new BusinessException(ErrorCode.DUPLICATE_NOTIFICATION);
         }
 
         try {
             return joinPoint.proceed();
-        } catch (Throwable throwable) {
+        } finally {
             deleteKey(idempotentKey);
-            throw throwable;
         }
     }
 

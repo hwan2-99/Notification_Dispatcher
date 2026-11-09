@@ -65,7 +65,7 @@ class IdempotentAspectTest {
 
         assertThat(result).isEqualTo("registered");
         verify(joinPoint).proceed();
-        verify(redisTemplate, never()).delete(IDEMPOTENT_KEY);
+        verify(redisTemplate).delete(IDEMPOTENT_KEY);
     }
 
     @Test
@@ -79,7 +79,7 @@ class IdempotentAspectTest {
     }
 
     @Test
-    void 알림_등록에_실패하면_멱등성_키를_삭제한다() throws Throwable {
+    void 알림_등록이_끝나면_실패하더라도_멱등성_키를_삭제한다() throws Throwable {
         IllegalStateException failure = new IllegalStateException("알림 등록 실패");
         when(valueOperations.setIfAbsent(IDEMPOTENT_KEY, "1", Duration.ofMinutes(5))).thenReturn(true);
         when(joinPoint.proceed()).thenThrow(failure);

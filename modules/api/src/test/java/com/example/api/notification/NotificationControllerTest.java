@@ -3,6 +3,7 @@ package com.example.api.notification;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -10,9 +11,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.example.api.notification.dto.NotificationRequest;
 import com.example.domain.notification.application.NotificationResult;
 import com.example.domain.notification.application.RegisterNotificationCommand;
+import com.example.domain.notification.application.port.in.GetNotificationUseCase;
 import com.example.domain.notification.application.port.in.RegisterNotificationUseCase;
 import com.example.domain.notification.entity.NotificationChannel;
 import com.example.domain.notification.entity.NotificationStatus;
+import com.example.global.exception.BusinessException;
+import com.example.global.exception.ErrorCode;
 import com.example.global.exception.GlobalExceptionHandler;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,6 +34,9 @@ class NotificationControllerTest {
 
     @Mock
     private RegisterNotificationUseCase registerNotificationUseCase;
+
+    @Mock
+    private GetNotificationUseCase getNotificationUseCase;
 
     @InjectMocks
     private NotificationController notificationController;
@@ -62,6 +69,40 @@ class NotificationControllerTest {
                 .andExpect(jsonPath("$.code").value("COMMON_001"));
 
         verifyNoInteractions(registerNotificationUseCase);
+    }
+
+    @Test
+    void 요청_아이디로_접수된_알림을_조회할_수_있다() throws Exception {
+        NotificationResult result = new NotificationResult(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
+        when(getNotificationUseCase.getByRequestId(result.requestId())).thenReturn(result);
+
+        mockMvc.perform(get("/notifications/requests/{requestId}", result.requestId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.id").value(1L))
+                .andExpect(jsonPath("$.data.requestId").value(result.requestId()))
+                .andExpect(jsonPath("$.data.status").value("PENDING"));
+    }
+
+    @Test
+    void 동일한_요청_아이디에_다른_내용을_등록하면_충돌_응답을_반환한다() throws Exception {
+        when(registerNotificationUseCase.register(any(RegisterNotificationCommand.class))).thenThrow(new BusinessException(ErrorCode.IDEMPOTENCY_KEY_CONFLICT));
+
+        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"recipient\":\"other@example.com\",\"channel\":\"EMAIL\",\"title\":\"결제 완료\",\"content\":\"다른 알림 내용입니다.\"}"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_003"))
+                .andExpect(jsonPath("$.message").value("동일한 requestId에 다른 요청 내용이 사용되었습니다."));
+    }
+
+    @Test
+    void 접수되지_않은_요청_아이디를_조회하면_찾을_수_없음_응답을_반환한다() throws Exception {
+        when(getNotificationUseCase.getByRequestId("unknown-request")).thenThrow(new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
+
+        mockMvc.perform(get("/notifications/requests/{requestId}", "unknown-request"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_001"));
     }
 
     @Test
