@@ -27,3 +27,9 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+
+notification:
+  sender:
+    base-url: ${MOCK_SEND_BASE_URL:http://localhost:8081}
+    connect-timeout: ${MOCK_SEND_CONNECT_TIMEOUT:2s}
+    read-timeout: ${MOCK_SEND_READ_TIMEOUT:5s}

@@ -3,5 +3,8 @@ package com.example.domain.notification.entity;
 public enum NotificationStatus {
     PENDING,
     PROCESSING,
-    SENT
+    RETRY_WAIT,
+    SENT,
+    FAILED,
+    DEAD
 }

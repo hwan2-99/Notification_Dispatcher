@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -126,6 +127,22 @@ class NotificationServiceTest {
         assertThat(processingNotification.getNotificationDate().getSentAt()).isNotNull();
         verify(notificationSender).send(processingNotification);
         verify(notificationRepository).save(processingNotification);
+    }
+
+    @Test
+    void 외부_알림_발송에_실패하면_발송_완료로_저장하지_않는다() {
+        Notification pendingNotification = createNotification("order-1001-payment-completed");
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
+        when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
+        doThrow(new IllegalStateException("Mock API 발송 실패")).when(notificationSender).send(processingNotification);
+
+        assertThatThrownBy(() -> notificationService.send(event)).isInstanceOf(IllegalStateException.class);
+
+        assertThat(processingNotification.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
+        assertThat(processingNotification.getNotificationDate().getSentAt()).isNull();
+        verify(notificationRepository, never()).save(processingNotification);
     }
 
     @Test

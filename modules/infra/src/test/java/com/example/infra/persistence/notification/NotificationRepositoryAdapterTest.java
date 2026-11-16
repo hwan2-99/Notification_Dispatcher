@@ -90,6 +90,25 @@ class NotificationRepositoryAdapterTest {
     }
 
     @Test
+    void 재시도_대기_상태와_실패_정보를_저장할_수_있다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID)).isTrue();
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+        LocalDateTime nextRetryAt = attemptedAt.plusSeconds(5);
+        notification.markAsRetryWait("Mock API 503", attemptedAt, nextRetryAt);
+
+        notificationRepository.save(notification);
+        Notification foundNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+
+        assertThat(foundNotification.getStatus()).isEqualTo(NotificationStatus.RETRY_WAIT);
+        assertThat(foundNotification.getNotificationRetry().getRetryCount()).isEqualTo(1);
+        assertThat(foundNotification.getNotificationRetry().getLastError()).isEqualTo("Mock API 503");
+        assertThat(foundNotification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
+        assertThat(foundNotification.getNotificationRetry().getNextRetryAt()).isEqualTo(nextRetryAt);
+    }
+
+    @Test
     void 대기_중인_알림은_한_번만_선점할_수_있다() {
         notificationRepository.save(createNotification());
 

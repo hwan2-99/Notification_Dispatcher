@@ -51,7 +51,10 @@ public class NotificationEntity extends BaseEntity {
     @Embedded
     private NotificationDateValue notificationDate;
 
-    private NotificationEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDateValue notificationDate) {
+    @Embedded
+    private NotificationRetryValue notificationRetry;
+
+    private NotificationEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDateValue notificationDate, NotificationRetryValue notificationRetry) {
         this.id = id;
         this.requestId = requestId;
         this.recipient = recipient;
@@ -60,14 +63,17 @@ public class NotificationEntity extends BaseEntity {
         this.content = content;
         this.status = status;
         this.notificationDate = notificationDate;
+        this.notificationRetry = notificationRetry;
     }
 
     public static NotificationEntity from(Notification notification) {
         NotificationDateValue notificationDate = NotificationDateValue.of(notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt());
-        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate);
+        NotificationRetryValue notificationRetry = NotificationRetryValue.from(notification.getNotificationRetry());
+        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate, notificationRetry);
     }
 
     public Notification toDomain() {
-        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt());
+        NotificationRetryValue retryValue = notificationRetry == null ? NotificationRetryValue.initial() : notificationRetry;
+        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retryValue.getRetryCount(), retryValue.getLastError(), retryValue.getLastAttemptAt(), retryValue.getNextRetryAt());
     }
 }
