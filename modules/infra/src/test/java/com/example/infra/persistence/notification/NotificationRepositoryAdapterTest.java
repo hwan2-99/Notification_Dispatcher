@@ -31,6 +31,7 @@ class NotificationRepositoryAdapterTest {
 
     private static final String REQUEST_ID = "order-1001-payment-completed";
     private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2026, 11, 2, 12, 0);
+    private static final LocalDateTime PROCESSING_STARTED_AT = LocalDateTime.of(2026, 11, 2, 12, 1);
 
     @Autowired
     private com.example.domain.notification.application.port.out.NotificationRepository notificationRepository;
@@ -77,7 +78,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void 알림_발송_상태를_저장할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime sentAt = LocalDateTime.of(2026, 11, 2, 12, 1);
         notification.markAsSent(sentAt);
@@ -92,7 +93,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void 재시도_대기_상태와_실패_정보를_저장할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
         LocalDateTime nextRetryAt = attemptedAt.plusSeconds(5);
@@ -112,13 +113,33 @@ class NotificationRepositoryAdapterTest {
     void 대기_중인_알림은_한_번만_선점할_수_있다() {
         notificationRepository.save(createNotification());
 
-        boolean firstClaim = notificationRepository.claimForSending(REQUEST_ID);
-        boolean secondClaim = notificationRepository.claimForSending(REQUEST_ID);
+        boolean firstClaim = notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT);
+        boolean secondClaim = notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT.plusSeconds(1));
         Notification claimedNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
 
         assertThat(firstClaim).isTrue();
         assertThat(secondClaim).isFalse();
         assertThat(claimedNotification.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
+        assertThat(claimedNotification.getNotificationRetry().getProcessingStartedAt()).isEqualTo(PROCESSING_STARTED_AT);
+    }
+
+    @Test
+    void 재시도_시간이_지난_알림은_다시_선점할_수_있다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(5);
+        notification.markAsRetryWait("Mock API 503", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt);
+        notificationRepository.save(notification);
+
+        boolean beforeDue = notificationRepository.claimForSending(REQUEST_ID, nextRetryAt.minusNanos(1));
+        boolean afterDue = notificationRepository.claimForSending(REQUEST_ID, nextRetryAt);
+        Notification claimedNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+
+        assertThat(beforeDue).isFalse();
+        assertThat(afterDue).isTrue();
+        assertThat(claimedNotification.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
+        assertThat(claimedNotification.getNotificationRetry().getProcessingStartedAt()).isEqualTo(nextRetryAt);
     }
 
     @Test
@@ -128,7 +149,7 @@ class NotificationRepositoryAdapterTest {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
-            assertThat(notificationRepository.claimForSending(REQUEST_ID)).isTrue();
+            assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
             throw new IllegalStateException("발송 실패");
         })).isInstanceOf(IllegalStateException.class);
 

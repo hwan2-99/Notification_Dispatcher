@@ -10,8 +10,9 @@ public class NotificationRetry {
     private String lastError;
     private LocalDateTime lastAttemptAt;
     private LocalDateTime nextRetryAt;
+    private LocalDateTime processingStartedAt;
 
-    private NotificationRetry(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt) {
+    private NotificationRetry(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
         if (retryCount < 0) {
             throw new IllegalArgumentException("retryCount는 0 이상이어야 합니다.");
         }
@@ -19,14 +20,19 @@ public class NotificationRetry {
         this.lastError = lastError;
         this.lastAttemptAt = lastAttemptAt;
         this.nextRetryAt = nextRetryAt;
+        this.processingStartedAt = processingStartedAt;
     }
 
     public static NotificationRetry init() {
-        return new NotificationRetry(0, null, null, null);
+        return new NotificationRetry(0, null, null, null, null);
     }
 
     public static NotificationRetry restore(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt) {
-        return new NotificationRetry(retryCount, lastError, lastAttemptAt, nextRetryAt);
+        return restore(retryCount, lastError, lastAttemptAt, nextRetryAt, null);
+    }
+
+    public static NotificationRetry restore(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
+        return new NotificationRetry(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt);
     }
 
     public void recordRetry(String error, LocalDateTime attemptedAt, LocalDateTime retryAt) {
@@ -39,6 +45,7 @@ public class NotificationRetry {
         lastError = error;
         lastAttemptAt = attemptedAt;
         nextRetryAt = retryAt;
+        processingStartedAt = null;
     }
 
     public void recordTerminalFailure(String error, LocalDateTime attemptedAt) {
@@ -47,10 +54,12 @@ public class NotificationRetry {
         lastError = error;
         lastAttemptAt = attemptedAt;
         nextRetryAt = null;
+        processingStartedAt = null;
     }
 
-    public void clearSchedule() {
+    public void completeProcessing() {
         nextRetryAt = null;
+        processingStartedAt = null;
     }
 
     private void validateError(String error) {

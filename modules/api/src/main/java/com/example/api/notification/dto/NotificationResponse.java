@@ -19,11 +19,12 @@ public record NotificationResponse(
         int retryCount,
         String lastError,
         LocalDateTime lastAttemptAt,
-        LocalDateTime nextRetryAt
+        LocalDateTime nextRetryAt,
+        LocalDateTime processingStartedAt
 ) {
 
     public static NotificationResponse from(NotificationResult result) {
         Objects.requireNonNull(result, "result는 필수입니다.");
-        return new NotificationResponse(result.id(), result.requestId(), result.recipient(), result.channel(), result.title(), result.content(), result.status(), result.requestedAt(), result.sentAt(), result.retryCount(), result.lastError(), result.lastAttemptAt(), result.nextRetryAt());
+        return new NotificationResponse(result.id(), result.requestId(), result.recipient(), result.channel(), result.title(), result.content(), result.status(), result.requestedAt(), result.sentAt(), result.retryCount(), result.lastError(), result.lastAttemptAt(), result.nextRetryAt(), result.processingStartedAt());
     }
 }

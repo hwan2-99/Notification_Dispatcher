@@ -19,15 +19,16 @@ public record NotificationResult(
         int retryCount,
         String lastError,
         LocalDateTime lastAttemptAt,
-        LocalDateTime nextRetryAt
+        LocalDateTime nextRetryAt,
+        LocalDateTime processingStartedAt
 ) {
 
     public NotificationResult(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt) {
-        this(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, 0, null, null, null);
+        this(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, 0, null, null, null, null);
     }
 
     public static NotificationResult from(Notification notification) {
         Objects.requireNonNull(notification, "notification은 필수입니다.");
-        return new NotificationResult(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt(), notification.getNotificationRetry().getRetryCount(), notification.getNotificationRetry().getLastError(), notification.getNotificationRetry().getLastAttemptAt(), notification.getNotificationRetry().getNextRetryAt());
+        return new NotificationResult(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt(), notification.getNotificationRetry().getRetryCount(), notification.getNotificationRetry().getLastError(), notification.getNotificationRetry().getLastAttemptAt(), notification.getNotificationRetry().getNextRetryAt(), notification.getNotificationRetry().getProcessingStartedAt());
     }
 }

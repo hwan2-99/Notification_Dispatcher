@@ -4,6 +4,7 @@ import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationStatus;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -37,8 +38,8 @@ public class NotificationRepositoryAdapter implements
     }
 
     @Override
-    public boolean claimForSending(String requestId) {
-        int updatedRows = notificationJpaRepository.updateStatusIfCurrent(requestId, NotificationStatus.PENDING, NotificationStatus.PROCESSING);
+    public boolean claimForSending(String requestId, LocalDateTime processingStartedAt) {
+        int updatedRows = notificationJpaRepository.claimForSending(requestId, NotificationStatus.PENDING, NotificationStatus.RETRY_WAIT, NotificationStatus.PROCESSING, processingStartedAt);
         return updatedRows == 1;
     }
 }

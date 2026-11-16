@@ -1,6 +1,7 @@
 package com.example.domain.notification.application.port.out;
 
 import com.example.domain.notification.entity.Notification;
+import java.time.LocalDateTime;
 import java.util.Optional;
 
 public interface NotificationRepository {
@@ -11,5 +12,5 @@ public interface NotificationRepository {
 
     boolean existsByRequestId(String requestId);
 
-    boolean claimForSending(String requestId);
+    boolean claimForSending(String requestId, LocalDateTime processingStartedAt);
 }

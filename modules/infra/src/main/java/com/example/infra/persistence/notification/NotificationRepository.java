@@ -1,6 +1,7 @@
 package com.example.infra.persistence.notification;
 
 import com.example.domain.notification.entity.NotificationStatus;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -18,9 +19,22 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update NotificationEntity notification
-            set notification.status = :nextStatus
+            set notification.status = :processingStatus,
+                notification.notificationRetry.processingStartedAt = :processingStartedAt
             where notification.requestId = :requestId
-              and notification.status = :currentStatus
+              and (
+                    notification.status = :pendingStatus
+                    or (
+                        notification.status = :retryWaitStatus
+                        and notification.notificationRetry.nextRetryAt <= :processingStartedAt
+                    )
+                  )
             """)
-    int updateStatusIfCurrent(@Param("requestId") String requestId, @Param("currentStatus") NotificationStatus currentStatus, @Param("nextStatus") NotificationStatus nextStatus);
+    int claimForSending(
+            @Param("requestId") String requestId,
+            @Param("pendingStatus") NotificationStatus pendingStatus,
+            @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
+            @Param("processingStatus") NotificationStatus processingStatus,
+            @Param("processingStartedAt") LocalDateTime processingStartedAt
+    );
 }

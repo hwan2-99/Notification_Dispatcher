@@ -38,6 +38,7 @@ class NotificationTest {
             assertThat(notification.getNotificationRetry().getLastError()).isNull();
             assertThat(notification.getNotificationRetry().getLastAttemptAt()).isNull();
             assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         }
 
         @ParameterizedTest
@@ -98,6 +99,7 @@ class NotificationTest {
             assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("Mock API 503");
             assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
             assertThat(notification.getNotificationRetry().getNextRetryAt()).isEqualTo(nextRetryAt);
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         }
 
         @Test
@@ -112,6 +114,7 @@ class NotificationTest {
             assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("Mock API 400");
             assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
             assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         }
 
         @Test
@@ -125,6 +128,7 @@ class NotificationTest {
             assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("최대 재시도 횟수 초과");
             assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
             assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         }
 
         @Test
@@ -139,6 +143,7 @@ class NotificationTest {
             assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("read timed out");
             assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
             assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         }
 
         @Test
@@ -164,6 +169,7 @@ class NotificationTest {
             assertThat(notification.isSent()).isTrue();
             assertThat(notification.getStatus()).isEqualTo(NotificationStatus.SENT);
             assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(sentAt);
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         }
 
         @Test
@@ -192,6 +198,6 @@ class NotificationTest {
     }
 
     private Notification createProcessingNotification() {
-        return Notification.restore(1L, REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, TITLE, CONTENT, NotificationStatus.PROCESSING, REQUESTED_AT, null);
+        return Notification.restore(1L, REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, TITLE, CONTENT, NotificationStatus.PROCESSING, REQUESTED_AT, null, 0, null, null, null, LocalDateTime.of(2026, 11, 3, 11, 0));
     }
 }

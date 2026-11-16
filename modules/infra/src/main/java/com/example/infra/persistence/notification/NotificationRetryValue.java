@@ -25,18 +25,22 @@ public class NotificationRetryValue {
     @Column(name = "next_retry_at")
     private LocalDateTime nextRetryAt;
 
-    private NotificationRetryValue(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt) {
+    @Column(name = "processing_started_at")
+    private LocalDateTime processingStartedAt;
+
+    private NotificationRetryValue(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
         this.retryCount = retryCount;
         this.lastError = lastError;
         this.lastAttemptAt = lastAttemptAt;
         this.nextRetryAt = nextRetryAt;
+        this.processingStartedAt = processingStartedAt;
     }
 
     public static NotificationRetryValue from(NotificationRetry notificationRetry) {
-        return new NotificationRetryValue(notificationRetry.getRetryCount(), notificationRetry.getLastError(), notificationRetry.getLastAttemptAt(), notificationRetry.getNextRetryAt());
+        return new NotificationRetryValue(notificationRetry.getRetryCount(), notificationRetry.getLastError(), notificationRetry.getLastAttemptAt(), notificationRetry.getNextRetryAt(), notificationRetry.getProcessingStartedAt());
     }
 
     public static NotificationRetryValue initial() {
-        return new NotificationRetryValue(0, null, null, null);
+        return new NotificationRetryValue(0, null, null, null, null);
     }
 }
