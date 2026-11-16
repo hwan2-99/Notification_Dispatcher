@@ -1,0 +1,73 @@
+package com.example.infra.persistence.notification;
+
+import com.example.domain.notification.entity.Notification;
+import com.example.domain.notification.entity.NotificationChannel;
+import com.example.domain.notification.entity.NotificationStatus;
+import com.example.infra.persistence.BaseEntity;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
+import lombok.AccessLevel;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+
+@Getter
+@Entity
+@Table(name = "notifications", uniqueConstraints = @UniqueConstraint(name = "uk_notifications_request_id", columnNames = "request_id"))
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+public class NotificationEntity extends BaseEntity {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(name = "request_id", nullable = false, updatable = false, length = 100)
+    private String requestId;
+
+    @Column(nullable = false, length = 255)
+    private String recipient;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private NotificationChannel channel;
+
+    @Column(length = 200)
+    private String title;
+
+    @Column(nullable = false, length = 2_000)
+    private String content;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private NotificationStatus status;
+
+    @Embedded
+    private NotificationDateValue notificationDate;
+
+    private NotificationEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDateValue notificationDate) {
+        this.id = id;
+        this.requestId = requestId;
+        this.recipient = recipient;
+        this.channel = channel;
+        this.title = title;
+        this.content = content;
+        this.status = status;
+        this.notificationDate = notificationDate;
+    }
+
+    public static NotificationEntity from(Notification notification) {
+        NotificationDateValue notificationDate = NotificationDateValue.of(notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt());
+        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate);
+    }
+
+    public Notification toDomain() {
+        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt());
+    }
+}

@@ -1,0 +1,44 @@
+package com.example.infra.persistence.notification;
+
+import com.example.domain.notification.entity.Notification;
+import com.example.domain.notification.entity.NotificationStatus;
+import com.example.global.exception.BusinessException;
+import com.example.global.exception.ErrorCode;
+import java.util.Optional;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Repository;
+
+@Repository
+@RequiredArgsConstructor
+public class NotificationRepositoryAdapter implements
+        com.example.domain.notification.application.port.out.NotificationRepository {
+
+    private final NotificationRepository notificationJpaRepository;
+
+    @Override
+    public Notification save(Notification notification) {
+        try {
+            NotificationEntity savedEntity = notificationJpaRepository.saveAndFlush(NotificationEntity.from(notification));
+            return savedEntity.toDomain();
+        } catch (DataIntegrityViolationException exception) {
+            throw new BusinessException(ErrorCode.DUPLICATE_NOTIFICATION);
+        }
+    }
+
+    @Override
+    public Optional<Notification> findByRequestId(String requestId) {
+        return notificationJpaRepository.findByRequestId(requestId).map(NotificationEntity::toDomain);
+    }
+
+    @Override
+    public boolean existsByRequestId(String requestId) {
+        return notificationJpaRepository.existsByRequestId(requestId);
+    }
+
+    @Override
+    public boolean claimForSending(String requestId) {
+        int updatedRows = notificationJpaRepository.updateStatusIfCurrent(requestId, NotificationStatus.PENDING, NotificationStatus.PROCESSING);
+        return updatedRows == 1;
+    }
+}

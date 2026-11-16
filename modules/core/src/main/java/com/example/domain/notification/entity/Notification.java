@@ -1,0 +1,93 @@
+package com.example.domain.notification.entity;
+
+import java.time.LocalDateTime;
+import java.util.Objects;
+import lombok.Getter;
+
+@Getter
+public class Notification {
+
+    private final Long id;
+    private final String requestId;
+    private final String recipient;
+    private final NotificationChannel channel;
+    private final String title;
+    private final String content;
+    private NotificationStatus status;
+    private final NotificationDate notificationDate;
+
+    private Notification(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate) {
+        this.id = id;
+        this.requestId = requestId;
+        this.recipient = recipient;
+        this.channel = channel;
+        this.title = title;
+        this.content = content;
+        this.status = Objects.requireNonNull(status, "status는 필수입니다.");
+        this.notificationDate = Objects.requireNonNull(notificationDate, "notificationDate는 필수입니다.");
+        validate();
+    }
+
+    public static Notification create(String requestId, String recipient, NotificationChannel channel, String title, String content, LocalDateTime requestedAt) {
+        return new Notification(null, requestId, recipient, channel, title, content, NotificationStatus.PENDING, NotificationDate.create(requestedAt));
+    }
+
+    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt) {
+        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt));
+    }
+
+    public boolean isSent() {
+        return status == NotificationStatus.SENT;
+    }
+
+    public boolean hasSameRequest(String recipient, NotificationChannel channel, String title, String content) {
+        return Objects.equals(this.recipient, recipient)
+                && this.channel == channel
+                && Objects.equals(this.title, title)
+                && Objects.equals(this.content, content);
+    }
+
+    public void markAsSent(LocalDateTime sentAt) {
+        if (isSent()) {
+            return;
+        }
+
+        if (status != NotificationStatus.PROCESSING) {
+            throw new IllegalStateException("PROCESSING 상태에서만 발송을 완료할 수 있습니다.");
+        }
+
+        notificationDate.markAsSent(sentAt);
+        status = NotificationStatus.SENT;
+    }
+
+    private void validate() {
+        validateRequestId();
+        validateHasRecipient();
+        validateHasChannel();
+        validateHasContent();
+    }
+
+    private void validateRequestId() {
+        if (requestId == null || requestId.isBlank()) {
+            throw new IllegalArgumentException("requestId는 필수입니다.");
+        }
+    }
+
+    private void validateHasRecipient() {
+        if (recipient == null || recipient.isBlank()) {
+            throw new IllegalArgumentException("recipient는 필수입니다.");
+        }
+    }
+
+    private void validateHasChannel() {
+        if (channel == null) {
+            throw new IllegalArgumentException("channel은 필수입니다.");
+        }
+    }
+
+    private void validateHasContent() {
+        if (content == null || content.isBlank()) {
+            throw new IllegalArgumentException("content는 필수입니다.");
+        }
+    }
+}
