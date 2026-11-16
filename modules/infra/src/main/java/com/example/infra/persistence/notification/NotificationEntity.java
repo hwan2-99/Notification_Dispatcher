@@ -27,7 +27,8 @@ import lombok.NoArgsConstructor;
         indexes = {
                 @Index(name = "idx_notifications_status_requested_at", columnList = "status, requested_at"),
                 @Index(name = "idx_notifications_status_processing_started_at", columnList = "status, processing_started_at"),
-                @Index(name = "idx_notifications_status_next_retry_at", columnList = "status, next_retry_at")
+                @Index(name = "idx_notifications_status_next_retry_at", columnList = "status, next_retry_at"),
+                @Index(name = "idx_notifications_status_last_attempt_at", columnList = "status, last_attempt_at")
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)

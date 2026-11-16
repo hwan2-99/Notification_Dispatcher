@@ -54,4 +54,21 @@ public class NotificationRepositoryAdapter implements
     public List<String> findRecoverableRequestIds(LocalDateTime currentTime, LocalDateTime pendingCutoff, int limit) {
         return notificationJpaRepository.findRecoverableRequestIds(NotificationStatus.PENDING, NotificationStatus.RETRY_WAIT, currentTime, pendingCutoff, PageRequest.of(0, limit));
     }
+
+    @Override
+    public List<Notification> findByStatus(NotificationStatus status, int page, int size) {
+        return notificationJpaRepository.findAllByStatus(status, PageRequest.of(page, size)).stream()
+                .map(NotificationEntity::toDomain)
+                .toList();
+    }
+
+    @Override
+    public long countByStatus(NotificationStatus status) {
+        return notificationJpaRepository.countByStatus(status);
+    }
+
+    @Override
+    public boolean resetDeadForRetry(String requestId) {
+        return notificationJpaRepository.resetDeadForRetry(requestId, NotificationStatus.DEAD, NotificationStatus.PENDING) == 1;
+    }
 }

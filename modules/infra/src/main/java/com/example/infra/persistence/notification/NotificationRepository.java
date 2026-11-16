@@ -80,4 +80,36 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             @Param("pendingCutoff") LocalDateTime pendingCutoff,
             Pageable pageable
     );
+
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.status = :status
+            order by notification.notificationRetry.lastAttemptAt desc, notification.id desc
+            """)
+    List<NotificationEntity> findAllByStatus(
+            @Param("status") NotificationStatus status,
+            Pageable pageable
+    );
+
+    long countByStatus(NotificationStatus status);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update NotificationEntity notification
+            set notification.status = :pendingStatus,
+                notification.notificationRetry.retryCount = 0,
+                notification.notificationRetry.lastError = null,
+                notification.notificationRetry.lastAttemptAt = null,
+                notification.notificationRetry.nextRetryAt = null,
+                notification.notificationRetry.processingStartedAt = null
+            where notification.requestId = :requestId
+              and notification.status = :deadStatus
+            """)
+    int resetDeadForRetry(
+            @Param("requestId") String requestId,
+            @Param("deadStatus") NotificationStatus deadStatus,
+            @Param("pendingStatus") NotificationStatus pendingStatus
+    );
 }

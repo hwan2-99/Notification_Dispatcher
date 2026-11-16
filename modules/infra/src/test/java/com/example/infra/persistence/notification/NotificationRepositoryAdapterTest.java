@@ -188,6 +188,47 @@ class NotificationRepositoryAdapterTest {
     }
 
     @Test
+    void DEAD_알림을_최근_실패_순서로_페이지_조회할_수_있다() {
+        saveDeadNotification("request-1", REQUESTED_AT, PROCESSING_STARTED_AT);
+        saveDeadNotification("request-2", REQUESTED_AT.plusMinutes(1), PROCESSING_STARTED_AT.plusMinutes(1));
+
+        assertThat(notificationRepository.findByStatus(NotificationStatus.DEAD, 0, 1))
+                .extracting(Notification::getRequestId)
+                .containsExactly("request-2");
+        assertThat(notificationRepository.findByStatus(NotificationStatus.DEAD, 1, 1))
+                .extracting(Notification::getRequestId)
+                .containsExactly("request-1");
+        assertThat(notificationRepository.countByStatus(NotificationStatus.DEAD)).isEqualTo(2);
+    }
+
+    @Test
+    void DEAD_알림을_한_번만_재처리_대기_상태로_초기화할_수_있다() {
+        saveDeadNotification(REQUEST_ID, REQUESTED_AT, PROCESSING_STARTED_AT);
+
+        boolean firstReset = notificationRepository.resetDeadForRetry(REQUEST_ID);
+        boolean secondReset = notificationRepository.resetDeadForRetry(REQUEST_ID);
+        Notification resetNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+
+        assertThat(firstReset).isTrue();
+        assertThat(secondReset).isFalse();
+        assertThat(resetNotification.getStatus()).isEqualTo(NotificationStatus.PENDING);
+        assertThat(resetNotification.getNotificationRetry().getRetryCount()).isZero();
+        assertThat(resetNotification.getNotificationRetry().getLastError()).isNull();
+        assertThat(resetNotification.getNotificationRetry().getLastAttemptAt()).isNull();
+        assertThat(resetNotification.getNotificationRetry().getNextRetryAt()).isNull();
+        assertThat(resetNotification.getNotificationRetry().getProcessingStartedAt()).isNull();
+    }
+
+    @Test
+    void DEAD가_아닌_알림은_수동_재처리_상태로_초기화하지_않는다() {
+        notificationRepository.save(createNotification());
+
+        assertThat(notificationRepository.resetDeadForRetry(REQUEST_ID)).isFalse();
+        assertThat(notificationRepository.findByRequestId(REQUEST_ID).orElseThrow().getStatus())
+                .isEqualTo(NotificationStatus.PENDING);
+    }
+
+    @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void 발송_처리_트랜잭션이_실패하면_선점_상태가_롤백된다() {
         notificationRepository.save(createNotification());
@@ -212,6 +253,14 @@ class NotificationRepositoryAdapterTest {
 
     private Notification createNotification() {
         return Notification.create(REQUEST_ID, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", REQUESTED_AT);
+    }
+
+    private void saveDeadNotification(String requestId, LocalDateTime requestedAt, LocalDateTime attemptedAt) {
+        Notification savedNotification = notificationRepository.save(Notification.create(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", requestedAt));
+        assertThat(notificationRepository.claimForSending(requestId, attemptedAt)).isTrue();
+        Notification processingNotification = notificationRepository.findByRequestId(requestId).orElseThrow();
+        processingNotification.markAsDead("최대 재시도 횟수 초과", attemptedAt.plusSeconds(1));
+        notificationRepository.save(processingNotification);
     }
 
     @SpringBootConfiguration
