@@ -33,3 +33,6 @@ notification:
     base-url: ${MOCK_SEND_BASE_URL:http://localhost:8081}
     connect-timeout: ${MOCK_SEND_CONNECT_TIMEOUT:2s}
     read-timeout: ${MOCK_SEND_READ_TIMEOUT:5s}
+  retry:
+    max-count: ${NOTIFICATION_RETRY_MAX_COUNT:3}
+    delays: ${NOTIFICATION_RETRY_DELAYS:1s,5s,15s}

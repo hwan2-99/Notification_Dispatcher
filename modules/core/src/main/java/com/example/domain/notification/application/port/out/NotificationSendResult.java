@@ -1,0 +1,57 @@
+package com.example.domain.notification.application.port.out;
+
+public record NotificationSendResult(
+        Outcome outcome,
+        Integer externalStatusCode,
+        String errorMessage
+) {
+
+    private static final int MAX_ERROR_LENGTH = 1_000;
+
+    public NotificationSendResult {
+        if (outcome == null) {
+            throw new NullPointerException("outcome은 필수입니다.");
+        }
+        if (outcome != Outcome.SUCCESS && (errorMessage == null || errorMessage.isBlank())) {
+            throw new IllegalArgumentException("실패 결과에는 errorMessage가 필요합니다.");
+        }
+        if (errorMessage != null && errorMessage.length() > MAX_ERROR_LENGTH) {
+            errorMessage = errorMessage.substring(0, MAX_ERROR_LENGTH);
+        }
+    }
+
+    public static NotificationSendResult success(int externalStatusCode) {
+        return new NotificationSendResult(Outcome.SUCCESS, externalStatusCode, null);
+    }
+
+    public static NotificationSendResult retryableFailure(Integer externalStatusCode, String errorMessage) {
+        return new NotificationSendResult(Outcome.RETRYABLE_FAILURE, externalStatusCode, errorMessage);
+    }
+
+    public static NotificationSendResult permanentFailure(Integer externalStatusCode, String errorMessage) {
+        return new NotificationSendResult(Outcome.PERMANENT_FAILURE, externalStatusCode, errorMessage);
+    }
+
+    public static NotificationSendResult deliveryUnknown(String errorMessage) {
+        return new NotificationSendResult(Outcome.DELIVERY_UNKNOWN, null, errorMessage);
+    }
+
+    public boolean isSuccess() {
+        return outcome == Outcome.SUCCESS;
+    }
+
+    public boolean isRetryable() {
+        return outcome == Outcome.RETRYABLE_FAILURE;
+    }
+
+    public boolean isDeliveryUnknown() {
+        return outcome == Outcome.DELIVERY_UNKNOWN;
+    }
+
+    public enum Outcome {
+        SUCCESS,
+        RETRYABLE_FAILURE,
+        PERMANENT_FAILURE,
+        DELIVERY_UNKNOWN
+    }
+}

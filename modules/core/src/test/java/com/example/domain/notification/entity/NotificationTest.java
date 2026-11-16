@@ -128,6 +128,20 @@ class NotificationTest {
         }
 
         @Test
+        void 발송_결과를_알_수_없는_실패는_발송_불명_상태로_기록한다() {
+            Notification notification = createProcessingNotification();
+            LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+
+            notification.markAsDeliveryUnknown("read timed out", attemptedAt);
+
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.DELIVERY_UNKNOWN);
+            assertThat(notification.getNotificationRetry().getRetryCount()).isZero();
+            assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("read timed out");
+            assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
+            assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+        }
+
+        @Test
         void 처리_중이_아닌_알림에는_실패_결과를_기록할_수_없다() {
             Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
 

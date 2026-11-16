@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
+import com.example.domain.notification.application.port.out.NotificationSendResult;
 import com.example.domain.notification.application.port.out.NotificationSender;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
@@ -17,12 +18,15 @@ import com.example.domain.notification.entity.NotificationStatus;
 import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
+import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,6 +40,9 @@ class NotificationServiceTest {
 
     @Mock
     private NotificationSender notificationSender;
+
+    @Spy
+    private NotificationRetryPolicy retryPolicy = new NotificationRetryPolicy(3, List.of(Duration.ofSeconds(1), Duration.ofSeconds(5), Duration.ofSeconds(15)));
 
     @InjectMocks
     private NotificationService notificationService;
@@ -120,6 +127,7 @@ class NotificationServiceTest {
         NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
         when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
         when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
+        when(notificationSender.send(processingNotification)).thenReturn(NotificationSendResult.success(200));
 
         notificationService.send(event);
 
@@ -130,7 +138,7 @@ class NotificationServiceTest {
     }
 
     @Test
-    void 외부_알림_발송에_실패하면_발송_완료로_저장하지_않는다() {
+    void 예상하지_못한_발송_예외가_발생하면_발송_결과를_저장하지_않는다() {
         Notification pendingNotification = createNotification("order-1001-payment-completed");
         Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
         NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
@@ -143,6 +151,76 @@ class NotificationServiceTest {
         assertThat(processingNotification.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
         assertThat(processingNotification.getNotificationDate().getSentAt()).isNull();
         verify(notificationRepository, never()).save(processingNotification);
+    }
+
+    @Test
+    void 재시도_가능한_발송_실패는_재시도_대기_상태로_저장한다() {
+        Notification pendingNotification = createNotification("order-1001-payment-completed");
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
+        when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
+        when(notificationSender.send(processingNotification)).thenReturn(NotificationSendResult.retryableFailure(503, "Mock API HTTP 503"));
+
+        notificationService.send(event);
+
+        assertThat(processingNotification.getStatus()).isEqualTo(NotificationStatus.RETRY_WAIT);
+        assertThat(processingNotification.getNotificationRetry().getRetryCount()).isEqualTo(1);
+        assertThat(processingNotification.getNotificationRetry().getLastError()).isEqualTo("Mock API HTTP 503");
+        assertThat(processingNotification.getNotificationRetry().getNextRetryAt()).isAfter(processingNotification.getNotificationRetry().getLastAttemptAt());
+        verify(notificationRepository).save(processingNotification);
+    }
+
+    @Test
+    void 재시도할_수_없는_발송_실패는_실패_상태로_저장한다() {
+        Notification pendingNotification = createNotification("order-1001-payment-completed");
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
+        when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
+        when(notificationSender.send(processingNotification)).thenReturn(NotificationSendResult.permanentFailure(400, "Mock API HTTP 400"));
+
+        notificationService.send(event);
+
+        assertThat(processingNotification.getStatus()).isEqualTo(NotificationStatus.FAILED);
+        assertThat(processingNotification.getNotificationRetry().getLastError()).isEqualTo("Mock API HTTP 400");
+        assertThat(processingNotification.getNotificationRetry().getNextRetryAt()).isNull();
+        verify(notificationRepository).save(processingNotification);
+    }
+
+    @Test
+    void 발송_여부를_확인할_수_없는_실패는_발송_불명_상태로_저장한다() {
+        Notification pendingNotification = createNotification("order-1001-payment-completed");
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
+        when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
+        when(notificationSender.send(processingNotification)).thenReturn(NotificationSendResult.deliveryUnknown("read timed out"));
+
+        notificationService.send(event);
+
+        assertThat(processingNotification.getStatus()).isEqualTo(NotificationStatus.DELIVERY_UNKNOWN);
+        assertThat(processingNotification.getNotificationRetry().getRetryCount()).isZero();
+        assertThat(processingNotification.getNotificationRetry().getLastError()).isEqualTo("read timed out");
+        assertThat(processingNotification.getNotificationRetry().getNextRetryAt()).isNull();
+        verify(notificationRepository).save(processingNotification);
+    }
+
+    @Test
+    void 최대_재시도를_소진한_발송_실패는_Dead_상태로_저장한다() {
+        Notification pendingNotification = createNotification("order-1001-payment-completed");
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null, 3);
+        NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
+        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
+        when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
+        when(notificationSender.send(processingNotification)).thenReturn(NotificationSendResult.retryableFailure(503, "Mock API HTTP 503"));
+
+        notificationService.send(event);
+
+        assertThat(processingNotification.getStatus()).isEqualTo(NotificationStatus.DEAD);
+        assertThat(processingNotification.getNotificationRetry().getRetryCount()).isEqualTo(3);
+        assertThat(processingNotification.getNotificationRetry().getLastError()).isEqualTo("Mock API HTTP 503");
+        verify(notificationRepository).save(processingNotification);
     }
 
     @Test
@@ -193,5 +271,9 @@ class NotificationServiceTest {
 
     private Notification restoreNotification(NotificationStatus status, LocalDateTime sentAt) {
         return Notification.restore(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", status, LocalDateTime.of(2026, 11, 3, 11, 0), sentAt);
+    }
+
+    private Notification restoreNotification(NotificationStatus status, LocalDateTime sentAt, int retryCount) {
+        return Notification.restore(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", status, LocalDateTime.of(2026, 11, 3, 11, 0), sentAt, retryCount, "이전 실패", LocalDateTime.of(2026, 11, 3, 11, 30), null);
     }
 }

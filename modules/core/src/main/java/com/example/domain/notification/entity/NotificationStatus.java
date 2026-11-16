@@ -6,5 +6,6 @@ public enum NotificationStatus {
     RETRY_WAIT,
     SENT,
     FAILED,
+    DELIVERY_UNKNOWN,
     DEAD
 }

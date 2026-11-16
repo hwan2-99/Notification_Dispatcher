@@ -79,6 +79,12 @@ public class Notification {
         status = NotificationStatus.FAILED;
     }
 
+    public void markAsDeliveryUnknown(String error, LocalDateTime attemptedAt) {
+        validateProcessingStatus();
+        notificationRetry.recordTerminalFailure(error, attemptedAt);
+        status = NotificationStatus.DELIVERY_UNKNOWN;
+    }
+
     public void markAsDead(String error, LocalDateTime attemptedAt) {
         validateProcessingStatus();
         notificationRetry.recordTerminalFailure(error, attemptedAt);
