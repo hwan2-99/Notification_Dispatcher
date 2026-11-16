@@ -2,6 +2,7 @@ package com.example.domain.notification.application.port.out;
 
 import com.example.domain.notification.entity.Notification;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 
 public interface NotificationRepository {
@@ -13,4 +14,8 @@ public interface NotificationRepository {
     boolean existsByRequestId(String requestId);
 
     boolean claimForSending(String requestId, LocalDateTime processingStartedAt);
+
+    int recoverStaleProcessing(LocalDateTime cutoff, LocalDateTime recoveredAt, String errorMessage);
+
+    List<String> findRecoverableRequestIds(LocalDateTime currentTime, LocalDateTime pendingCutoff, int limit);
 }

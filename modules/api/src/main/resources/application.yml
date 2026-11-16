@@ -36,3 +36,13 @@ notification:
   retry:
     max-count: ${NOTIFICATION_RETRY_MAX_COUNT:3}
     delays: ${NOTIFICATION_RETRY_DELAYS:1s,5s,15s}
+  kafka-retry:
+    attempts: ${NOTIFICATION_KAFKA_RETRY_ATTEMPTS:4}
+    delay-ms: ${NOTIFICATION_KAFKA_RETRY_DELAY_MS:1000}
+    multiplier: ${NOTIFICATION_KAFKA_RETRY_MULTIPLIER:5}
+    max-delay-ms: ${NOTIFICATION_KAFKA_RETRY_MAX_DELAY_MS:15000}
+  recovery:
+    processing-timeout: ${NOTIFICATION_PROCESSING_TIMEOUT:30s}
+    fixed-delay: ${NOTIFICATION_RECOVERY_FIXED_DELAY:5m}
+    initial-delay: ${NOTIFICATION_RECOVERY_INITIAL_DELAY:1m}
+    batch-size: ${NOTIFICATION_RECOVERY_BATCH_SIZE:100}

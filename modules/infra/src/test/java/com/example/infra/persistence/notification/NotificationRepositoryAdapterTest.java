@@ -143,6 +143,51 @@ class NotificationRepositoryAdapterTest {
     }
 
     @Test
+    void 처리_제한시간을_초과한_알림을_재시도_대기_상태로_복구할_수_있다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        LocalDateTime recoveredAt = PROCESSING_STARTED_AT.plusSeconds(31);
+
+        int recoveredCount = notificationRepository.recoverStaleProcessing(PROCESSING_STARTED_AT.plusSeconds(30), recoveredAt, "발송 처리 제한시간을 초과했습니다.");
+        Notification recoveredNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+
+        assertThat(recoveredCount).isEqualTo(1);
+        assertThat(recoveredNotification.getStatus()).isEqualTo(NotificationStatus.RETRY_WAIT);
+        assertThat(recoveredNotification.getNotificationRetry().getLastError()).isEqualTo("발송 처리 제한시간을 초과했습니다.");
+        assertThat(recoveredNotification.getNotificationRetry().getLastAttemptAt()).isEqualTo(recoveredAt);
+        assertThat(recoveredNotification.getNotificationRetry().getNextRetryAt()).isEqualTo(recoveredAt);
+        assertThat(recoveredNotification.getNotificationRetry().getProcessingStartedAt()).isNull();
+    }
+
+    @Test
+    void 처리_제한시간이_지나지_않은_알림은_복구하지_않는다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+
+        int recoveredCount = notificationRepository.recoverStaleProcessing(PROCESSING_STARTED_AT.minusNanos(1), PROCESSING_STARTED_AT.plusSeconds(1), "발송 처리 제한시간을 초과했습니다.");
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+
+        assertThat(recoveredCount).isZero();
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
+        assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isEqualTo(PROCESSING_STARTED_AT);
+    }
+
+    @Test
+    void 복구가_필요한_대기_및_재시도_알림을_조회할_수_있다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.findRecoverableRequestIds(REQUESTED_AT.plusSeconds(29), REQUESTED_AT.minusNanos(1), 100)).isEmpty();
+        assertThat(notificationRepository.findRecoverableRequestIds(REQUESTED_AT.plusSeconds(30), REQUESTED_AT, 100)).containsExactly(REQUEST_ID);
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(5);
+        notification.markAsRetryWait("Mock API 503", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt);
+        notificationRepository.save(notification);
+
+        assertThat(notificationRepository.findRecoverableRequestIds(nextRetryAt.minusNanos(1), REQUESTED_AT, 100)).isEmpty();
+        assertThat(notificationRepository.findRecoverableRequestIds(nextRetryAt, REQUESTED_AT, 100)).containsExactly(REQUEST_ID);
+    }
+
+    @Test
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void 발송_처리_트랜잭션이_실패하면_선점_상태가_롤백된다() {
         notificationRepository.save(createNotification());

@@ -12,6 +12,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
@@ -20,7 +21,15 @@ import lombok.NoArgsConstructor;
 
 @Getter
 @Entity
-@Table(name = "notifications", uniqueConstraints = @UniqueConstraint(name = "uk_notifications_request_id", columnNames = "request_id"))
+@Table(
+        name = "notifications",
+        uniqueConstraints = @UniqueConstraint(name = "uk_notifications_request_id", columnNames = "request_id"),
+        indexes = {
+                @Index(name = "idx_notifications_status_requested_at", columnList = "status, requested_at"),
+                @Index(name = "idx_notifications_status_processing_started_at", columnList = "status, processing_started_at"),
+                @Index(name = "idx_notifications_status_next_retry_at", columnList = "status, next_retry_at")
+        }
+)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class NotificationEntity extends BaseEntity {
 

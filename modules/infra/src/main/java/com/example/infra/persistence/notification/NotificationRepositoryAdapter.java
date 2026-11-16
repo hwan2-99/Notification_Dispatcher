@@ -5,9 +5,11 @@ import com.example.domain.notification.entity.NotificationStatus;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -41,5 +43,15 @@ public class NotificationRepositoryAdapter implements
     public boolean claimForSending(String requestId, LocalDateTime processingStartedAt) {
         int updatedRows = notificationJpaRepository.claimForSending(requestId, NotificationStatus.PENDING, NotificationStatus.RETRY_WAIT, NotificationStatus.PROCESSING, processingStartedAt);
         return updatedRows == 1;
+    }
+
+    @Override
+    public int recoverStaleProcessing(LocalDateTime cutoff, LocalDateTime recoveredAt, String errorMessage) {
+        return notificationJpaRepository.recoverStaleProcessing(NotificationStatus.PROCESSING, NotificationStatus.RETRY_WAIT, cutoff, recoveredAt, errorMessage);
+    }
+
+    @Override
+    public List<String> findRecoverableRequestIds(LocalDateTime currentTime, LocalDateTime pendingCutoff, int limit) {
+        return notificationJpaRepository.findRecoverableRequestIds(NotificationStatus.PENDING, NotificationStatus.RETRY_WAIT, currentTime, pendingCutoff, PageRequest.of(0, limit));
     }
 }

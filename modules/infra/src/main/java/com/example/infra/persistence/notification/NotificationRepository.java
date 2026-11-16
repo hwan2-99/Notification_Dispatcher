@@ -2,7 +2,9 @@ package com.example.infra.persistence.notification;
 
 import com.example.domain.notification.entity.NotificationStatus;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Optional;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -36,5 +38,46 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
             @Param("processingStatus") NotificationStatus processingStatus,
             @Param("processingStartedAt") LocalDateTime processingStartedAt
+    );
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update NotificationEntity notification
+            set notification.status = :retryWaitStatus,
+                notification.notificationRetry.lastError = :errorMessage,
+                notification.notificationRetry.lastAttemptAt = :recoveredAt,
+                notification.notificationRetry.nextRetryAt = :recoveredAt,
+                notification.notificationRetry.processingStartedAt = null
+            where notification.status = :processingStatus
+              and notification.notificationRetry.processingStartedAt <= :cutoff
+            """)
+    int recoverStaleProcessing(
+            @Param("processingStatus") NotificationStatus processingStatus,
+            @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
+            @Param("cutoff") LocalDateTime cutoff,
+            @Param("recoveredAt") LocalDateTime recoveredAt,
+            @Param("errorMessage") String errorMessage
+    );
+
+    @Query("""
+            select notification.requestId
+            from NotificationEntity notification
+            where (
+                    notification.status = :pendingStatus
+                    and notification.notificationDate.requestedAt <= :pendingCutoff
+                  )
+               or (
+                    notification.status = :retryWaitStatus
+                    and notification.notificationRetry.nextRetryAt <= :currentTime
+                  )
+            order by notification.notificationDate.requestedAt asc
+            """)
+    List<String> findRecoverableRequestIds(
+            @Param("pendingStatus") NotificationStatus pendingStatus,
+            @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
+            @Param("currentTime") LocalDateTime currentTime,
+            @Param("pendingCutoff") LocalDateTime pendingCutoff,
+            Pageable pageable
     );
 }

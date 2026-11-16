@@ -56,6 +56,9 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
         notificationClaimService.claim(event.requestId()).ifPresent(notification -> {
             var sendResult = notificationSender.send(notification);
             notificationResultService.complete(event.requestId(), sendResult);
+            if (sendResult.isRetryable()) {
+                throw new NotificationRetryableException(event.requestId(), sendResult.errorMessage());
+            }
         });
     }
 

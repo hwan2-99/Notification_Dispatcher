@@ -135,6 +135,20 @@ class NotificationServiceTest {
     }
 
     @Test
+    void 재시도_가능한_발송_실패는_결과를_저장한_후_재시도_예외를_발생시킨다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.retryableFailure(503, "Mock API HTTP 503");
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(processingNotification));
+        when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+
+        assertThatThrownBy(() -> notificationService.send(event))
+                .isInstanceOfSatisfying(NotificationRetryableException.class, exception -> assertThat(exception.getRequestId()).isEqualTo(event.requestId()));
+
+        verify(notificationResultService).complete(event.requestId(), sendResult);
+    }
+
+    @Test
     void 다른_소비자가_알림을_선점했으면_중복_발송하지_않는다() {
         NotificationEvent event = new NotificationEvent("order-1001-payment-completed");
         when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.empty());
