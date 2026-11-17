@@ -71,4 +71,14 @@ public class NotificationRepositoryAdapter implements
     public boolean resetDeadForRetry(String requestId) {
         return notificationJpaRepository.resetDeadForRetry(requestId, NotificationStatus.DEAD, NotificationStatus.PENDING) == 1;
     }
+
+    @Override
+    public List<String> findDueServerDirectedRetryRequestIds(LocalDateTime currentTime, int limit) {
+        return notificationJpaRepository.findDueServerDirectedRetryRequestIds(NotificationStatus.RETRY_WAIT, currentTime, PageRequest.of(0, limit));
+    }
+
+    @Override
+    public boolean prepareServerDirectedRetryForDispatch(String requestId, LocalDateTime currentTime) {
+        return notificationJpaRepository.prepareServerDirectedRetryForDispatch(requestId, NotificationStatus.RETRY_WAIT, NotificationStatus.PENDING, currentTime) == 1;
+    }
 }

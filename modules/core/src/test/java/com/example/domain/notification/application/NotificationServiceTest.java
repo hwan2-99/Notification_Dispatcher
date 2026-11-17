@@ -19,6 +19,7 @@ import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.time.LocalDateTime;
+import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -144,6 +145,19 @@ class NotificationServiceTest {
 
         assertThatThrownBy(() -> notificationService.send(event))
                 .isInstanceOfSatisfying(NotificationRetryableException.class, exception -> assertThat(exception.getRequestId()).isEqualTo(event.requestId()));
+
+        verify(notificationResultService).complete(event.requestId(), sendResult);
+    }
+
+    @Test
+    void Retry_After가_있는_발송_실패는_Kafka_Retry_Topic으로_즉시_전달하지_않는다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.retryableFailure(429, "Mock API HTTP 429", Duration.ofSeconds(30));
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(processingNotification));
+        when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+
+        notificationService.send(event);
 
         verify(notificationResultService).complete(event.requestId(), sendResult);
     }

@@ -47,6 +47,7 @@ public class NotificationResultService {
             return;
         }
 
-        notification.markAsRetryWait(sendResult.errorMessage(), attemptedAt, retryPolicy.nextRetryAt(retryCount, attemptedAt, sendResult.retryAfter()));
+        boolean serverDirectedRetry = sendResult.retryAfter() != null;
+        notification.markAsRetryWait(sendResult.errorMessage(), attemptedAt, retryPolicy.nextRetryAt(retryCount, attemptedAt, sendResult.retryAfter()), serverDirectedRetry);
     }
 }

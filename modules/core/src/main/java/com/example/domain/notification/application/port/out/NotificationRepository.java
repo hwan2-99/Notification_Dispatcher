@@ -25,4 +25,8 @@ public interface NotificationRepository {
     long countByStatus(NotificationStatus status);
 
     boolean resetDeadForRetry(String requestId);
+
+    List<String> findDueServerDirectedRetryRequestIds(LocalDateTime currentTime, int limit);
+
+    boolean prepareServerDirectedRetryForDispatch(String requestId, LocalDateTime currentTime);
 }

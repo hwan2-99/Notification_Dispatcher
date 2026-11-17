@@ -28,7 +28,8 @@ import lombok.NoArgsConstructor;
                 @Index(name = "idx_notifications_status_requested_at", columnList = "status, requested_at"),
                 @Index(name = "idx_notifications_status_processing_started_at", columnList = "status, processing_started_at"),
                 @Index(name = "idx_notifications_status_next_retry_at", columnList = "status, next_retry_at"),
-                @Index(name = "idx_notifications_status_last_attempt_at", columnList = "status, last_attempt_at")
+                @Index(name = "idx_notifications_status_last_attempt_at", columnList = "status, last_attempt_at"),
+                @Index(name = "idx_notifications_server_retry_due", columnList = "status, server_directed_retry, next_retry_at")
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -84,6 +85,6 @@ public class NotificationEntity extends BaseEntity {
 
     public Notification toDomain() {
         NotificationRetryValue retryValue = notificationRetry == null ? NotificationRetryValue.initial() : notificationRetry;
-        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retryValue.getRetryCount(), retryValue.getLastError(), retryValue.getLastAttemptAt(), retryValue.getNextRetryAt(), retryValue.getProcessingStartedAt());
+        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retryValue.getRetryCount(), retryValue.getLastError(), retryValue.getLastAttemptAt(), retryValue.getNextRetryAt(), retryValue.getProcessingStartedAt(), retryValue.isServerDirectedRetry());
     }
 }

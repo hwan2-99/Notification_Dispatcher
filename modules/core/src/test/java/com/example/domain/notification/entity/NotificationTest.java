@@ -39,6 +39,7 @@ class NotificationTest {
             assertThat(notification.getNotificationRetry().getLastAttemptAt()).isNull();
             assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
             assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+            assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isFalse();
         }
 
         @ParameterizedTest
@@ -100,6 +101,18 @@ class NotificationTest {
             assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
             assertThat(notification.getNotificationRetry().getNextRetryAt()).isEqualTo(nextRetryAt);
             assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+            assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isFalse();
+        }
+
+        @Test
+        void 외부_API가_지정한_재시도는_별도_재발행_대상으로_기록한다() {
+            Notification notification = createProcessingNotification();
+            LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+
+            notification.markAsRetryWait("Mock API 429", attemptedAt, attemptedAt.plusSeconds(30), true);
+
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.RETRY_WAIT);
+            assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isTrue();
         }
 
         @Test

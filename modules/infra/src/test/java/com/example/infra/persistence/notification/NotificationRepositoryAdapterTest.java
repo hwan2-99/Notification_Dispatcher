@@ -188,6 +188,51 @@ class NotificationRepositoryAdapterTest {
     }
 
     @Test
+    void Retry_After가_만기된_알림만_전용_재발행_대상으로_조회한다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(30);
+        notification.markAsRetryWait("Mock API HTTP 429", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt, true);
+        notificationRepository.save(notification);
+
+        assertThat(notificationRepository.findDueServerDirectedRetryRequestIds(nextRetryAt.minusNanos(1), 100)).isEmpty();
+        assertThat(notificationRepository.findDueServerDirectedRetryRequestIds(nextRetryAt, 100)).containsExactly(REQUEST_ID);
+    }
+
+    @Test
+    void Retry_After_만기_알림은_한_인스턴스만_재발행_준비할_수_있다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(30);
+        notification.markAsRetryWait("Mock API HTTP 429", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt, true);
+        notificationRepository.save(notification);
+
+        assertThat(notificationRepository.prepareServerDirectedRetryForDispatch(REQUEST_ID, nextRetryAt.minusNanos(1))).isFalse();
+        assertThat(notificationRepository.prepareServerDirectedRetryForDispatch(REQUEST_ID, nextRetryAt)).isTrue();
+        assertThat(notificationRepository.prepareServerDirectedRetryForDispatch(REQUEST_ID, nextRetryAt)).isFalse();
+
+        Notification preparedNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        assertThat(preparedNotification.getStatus()).isEqualTo(NotificationStatus.PENDING);
+        assertThat(preparedNotification.getNotificationRetry().getRetryCount()).isEqualTo(1);
+        assertThat(preparedNotification.getNotificationRetry().getNextRetryAt()).isNull();
+        assertThat(preparedNotification.getNotificationRetry().isServerDirectedRetry()).isFalse();
+    }
+
+    @Test
+    void 일반_재시도_알림은_Retry_After_전용_재발행_대상에서_제외한다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(5);
+        notification.markAsRetryWait("Mock API HTTP 503", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt);
+        notificationRepository.save(notification);
+
+        assertThat(notificationRepository.findDueServerDirectedRetryRequestIds(nextRetryAt, 100)).isEmpty();
+    }
+
+    @Test
     void DEAD_알림을_최근_실패_순서로_페이지_조회할_수_있다() {
         saveDeadNotification("request-1", REQUESTED_AT, PROCESSING_STARTED_AT);
         saveDeadNotification("request-2", REQUESTED_AT.plusMinutes(1), PROCESSING_STARTED_AT.plusMinutes(1));

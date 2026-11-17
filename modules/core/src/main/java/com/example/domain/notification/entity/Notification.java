@@ -43,7 +43,11 @@ public class Notification {
     }
 
     public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
-        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt), NotificationRetry.restore(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt));
+        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, false);
+    }
+
+    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
+        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt), NotificationRetry.restore(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, serverDirectedRetry));
     }
 
     public boolean isSent() {
@@ -72,8 +76,12 @@ public class Notification {
     }
 
     public void markAsRetryWait(String error, LocalDateTime attemptedAt, LocalDateTime nextRetryAt) {
+        markAsRetryWait(error, attemptedAt, nextRetryAt, false);
+    }
+
+    public void markAsRetryWait(String error, LocalDateTime attemptedAt, LocalDateTime nextRetryAt, boolean serverDirectedRetry) {
         validateProcessingStatus();
-        notificationRetry.recordRetry(error, attemptedAt, nextRetryAt);
+        notificationRetry.recordRetry(error, attemptedAt, nextRetryAt, serverDirectedRetry);
         status = NotificationStatus.RETRY_WAIT;
     }
 

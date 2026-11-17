@@ -28,19 +28,23 @@ public class NotificationRetryValue {
     @Column(name = "processing_started_at")
     private LocalDateTime processingStartedAt;
 
-    private NotificationRetryValue(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
+    @Column(name = "server_directed_retry", nullable = false, columnDefinition = "boolean default false")
+    private boolean serverDirectedRetry;
+
+    private NotificationRetryValue(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
         this.retryCount = retryCount;
         this.lastError = lastError;
         this.lastAttemptAt = lastAttemptAt;
         this.nextRetryAt = nextRetryAt;
         this.processingStartedAt = processingStartedAt;
+        this.serverDirectedRetry = serverDirectedRetry;
     }
 
     public static NotificationRetryValue from(NotificationRetry notificationRetry) {
-        return new NotificationRetryValue(notificationRetry.getRetryCount(), notificationRetry.getLastError(), notificationRetry.getLastAttemptAt(), notificationRetry.getNextRetryAt(), notificationRetry.getProcessingStartedAt());
+        return new NotificationRetryValue(notificationRetry.getRetryCount(), notificationRetry.getLastError(), notificationRetry.getLastAttemptAt(), notificationRetry.getNextRetryAt(), notificationRetry.getProcessingStartedAt(), notificationRetry.isServerDirectedRetry());
     }
 
     public static NotificationRetryValue initial() {
-        return new NotificationRetryValue(0, null, null, null, null);
+        return new NotificationRetryValue(0, null, null, null, null, false);
     }
 }

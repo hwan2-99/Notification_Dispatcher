@@ -48,7 +48,8 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
                 notification.notificationRetry.lastError = :errorMessage,
                 notification.notificationRetry.lastAttemptAt = :recoveredAt,
                 notification.notificationRetry.nextRetryAt = :recoveredAt,
-                notification.notificationRetry.processingStartedAt = null
+                notification.notificationRetry.processingStartedAt = null,
+                notification.notificationRetry.serverDirectedRetry = false
             where notification.status = :processingStatus
               and notification.notificationRetry.processingStartedAt <= :cutoff
             """)
@@ -103,7 +104,8 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
                 notification.notificationRetry.lastError = null,
                 notification.notificationRetry.lastAttemptAt = null,
                 notification.notificationRetry.nextRetryAt = null,
-                notification.notificationRetry.processingStartedAt = null
+                notification.notificationRetry.processingStartedAt = null,
+                notification.notificationRetry.serverDirectedRetry = false
             where notification.requestId = :requestId
               and notification.status = :deadStatus
             """)
@@ -111,5 +113,38 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             @Param("requestId") String requestId,
             @Param("deadStatus") NotificationStatus deadStatus,
             @Param("pendingStatus") NotificationStatus pendingStatus
+    );
+
+    @Query("""
+            select notification.requestId
+            from NotificationEntity notification
+            where notification.status = :retryWaitStatus
+              and notification.notificationRetry.serverDirectedRetry = true
+              and notification.notificationRetry.nextRetryAt <= :currentTime
+            order by notification.notificationRetry.nextRetryAt asc
+            """)
+    List<String> findDueServerDirectedRetryRequestIds(
+            @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
+            @Param("currentTime") LocalDateTime currentTime,
+            Pageable pageable
+    );
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update NotificationEntity notification
+            set notification.status = :pendingStatus,
+                notification.notificationRetry.nextRetryAt = null,
+                notification.notificationRetry.serverDirectedRetry = false
+            where notification.requestId = :requestId
+              and notification.status = :retryWaitStatus
+              and notification.notificationRetry.serverDirectedRetry = true
+              and notification.notificationRetry.nextRetryAt <= :currentTime
+            """)
+    int prepareServerDirectedRetryForDispatch(
+            @Param("requestId") String requestId,
+            @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
+            @Param("pendingStatus") NotificationStatus pendingStatus,
+            @Param("currentTime") LocalDateTime currentTime
     );
 }

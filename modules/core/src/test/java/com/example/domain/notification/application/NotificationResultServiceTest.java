@@ -60,6 +60,7 @@ class NotificationResultServiceTest {
         assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("Mock API HTTP 503");
         assertThat(notification.getNotificationRetry().getNextRetryAt()).isAfter(notification.getNotificationRetry().getLastAttemptAt());
         assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+        assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isFalse();
         verify(notificationRepository).save(notification);
     }
 
@@ -75,6 +76,7 @@ class NotificationResultServiceTest {
                 notification.getNotificationRetry().getLastAttemptAt(),
                 notification.getNotificationRetry().getNextRetryAt()
         )).isEqualTo(Duration.ofSeconds(30));
+        assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isTrue();
         verify(notificationRepository).save(notification);
     }
 
