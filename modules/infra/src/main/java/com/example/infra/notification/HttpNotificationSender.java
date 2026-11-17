@@ -9,10 +9,16 @@ import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.UnknownHostException;
 import java.net.http.HttpConnectTimeoutException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
@@ -22,10 +28,20 @@ import org.springframework.web.client.RestClientResponseException;
 
 @Slf4j
 @Component
-@RequiredArgsConstructor
 public class HttpNotificationSender implements NotificationSender {
 
     private final RestClient notificationSenderRestClient;
+    private final Clock clock;
+
+    @Autowired
+    public HttpNotificationSender(RestClient notificationSenderRestClient) {
+        this(notificationSenderRestClient, Clock.systemUTC());
+    }
+
+    HttpNotificationSender(RestClient notificationSenderRestClient, Clock clock) {
+        this.notificationSenderRestClient = notificationSenderRestClient;
+        this.clock = clock;
+    }
 
     @Override
     public NotificationSendResult send(Notification notification) {
@@ -50,7 +66,11 @@ public class HttpNotificationSender implements NotificationSender {
             int statusCode = exception.getStatusCode().value();
             String errorMessage = buildHttpErrorMessage(exception);
             log.warn("Mock 알림 발송 HTTP 실패. requestId={}, channel={}, httpStatus={}, elapsedMs={}", notification.getRequestId(), notification.getChannel(), statusCode, elapsedMillis(startedAt), exception);
-            if (statusCode == 429 || exception.getStatusCode().is5xxServerError()) {
+            if (statusCode == 429) {
+                Duration retryAfter = parseRetryAfter(exception.getResponseHeaders());
+                return NotificationSendResult.retryableFailure(statusCode, errorMessage, retryAfter);
+            }
+            if (exception.getStatusCode().is5xxServerError()) {
                 return NotificationSendResult.retryableFailure(statusCode, errorMessage);
             }
             return NotificationSendResult.permanentFailure(statusCode, errorMessage);
@@ -78,6 +98,31 @@ public class HttpNotificationSender implements NotificationSender {
 
     private String exceptionMessage(Exception exception, String fallbackMessage) {
         return exception.getMessage() == null || exception.getMessage().isBlank() ? fallbackMessage : exception.getMessage();
+    }
+
+    private Duration parseRetryAfter(HttpHeaders headers) {
+        if (headers == null) {
+            return null;
+        }
+        String value = headers.getFirst(HttpHeaders.RETRY_AFTER);
+        if (value == null || value.isBlank()) {
+            return null;
+        }
+
+        String normalizedValue = value.trim();
+        try {
+            long seconds = Long.parseLong(normalizedValue);
+            return seconds > 0 ? Duration.ofSeconds(seconds) : null;
+        } catch (NumberFormatException ignored) {
+            try {
+                ZonedDateTime retryAt = ZonedDateTime.parse(normalizedValue, DateTimeFormatter.RFC_1123_DATE_TIME);
+                Duration retryAfter = Duration.between(clock.instant(), retryAt.toInstant());
+                return retryAfter.isPositive() ? retryAfter : null;
+            } catch (DateTimeParseException invalidHttpDate) {
+                log.warn("Mock 알림 발송 API의 Retry-After 헤더를 해석할 수 없습니다. retryAfter={}", normalizedValue);
+                return null;
+            }
+        }
     }
 
     private boolean isConnectionFailure(Throwable throwable) {

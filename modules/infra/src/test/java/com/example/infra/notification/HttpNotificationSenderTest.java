@@ -12,10 +12,17 @@ import com.example.domain.notification.application.port.out.NotificationSendResu
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
 import java.net.ConnectException;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
@@ -24,6 +31,8 @@ import org.springframework.web.client.RestClient;
 
 class HttpNotificationSenderTest {
 
+    private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC);
+
     private MockRestServiceServer mockServer;
     private HttpNotificationSender notificationSender;
 
@@ -31,7 +40,7 @@ class HttpNotificationSenderTest {
     void setUp() {
         RestClient.Builder restClientBuilder = RestClient.builder().baseUrl("http://localhost:8081");
         mockServer = MockRestServiceServer.bindTo(restClientBuilder).build();
-        notificationSender = new HttpNotificationSender(restClientBuilder.build());
+        notificationSender = new HttpNotificationSender(restClientBuilder.build(), CLOCK);
     }
 
     @Test
@@ -132,6 +141,50 @@ class HttpNotificationSenderTest {
 
         assertThat(result.isRetryable()).isTrue();
         assertThat(result.externalStatusCode()).isEqualTo(429);
+        assertThat(result.retryAfter()).isNull();
+        mockServer.verify();
+    }
+
+    @Test
+    void 호출_제한_응답의_Retry_After_초를_재시도_대기시간으로_반영한다() {
+        Notification notification = createNotification();
+        mockServer.expect(requestTo("http://localhost:8081/mock/send"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                        .header(HttpHeaders.RETRY_AFTER, "30"));
+
+        NotificationSendResult result = notificationSender.send(notification);
+
+        assertThat(result.isRetryable()).isTrue();
+        assertThat(result.retryAfter()).isEqualTo(Duration.ofSeconds(30));
+        mockServer.verify();
+    }
+
+    @Test
+    void 호출_제한_응답의_Retry_After_HTTP_날짜를_재시도_대기시간으로_반영한다() {
+        Notification notification = createNotification();
+        String retryAt = ZonedDateTime.ofInstant(CLOCK.instant().plusSeconds(45), ZoneOffset.UTC)
+                .format(DateTimeFormatter.RFC_1123_DATE_TIME);
+        mockServer.expect(requestTo("http://localhost:8081/mock/send"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                        .header(HttpHeaders.RETRY_AFTER, retryAt));
+
+        NotificationSendResult result = notificationSender.send(notification);
+
+        assertThat(result.retryAfter()).isEqualTo(Duration.ofSeconds(45));
+        mockServer.verify();
+    }
+
+    @Test
+    void Retry_After가_잘못된_호출_제한_응답은_기본_재시도_정책을_사용한다() {
+        Notification notification = createNotification();
+        mockServer.expect(requestTo("http://localhost:8081/mock/send"))
+                .andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS)
+                        .header(HttpHeaders.RETRY_AFTER, "invalid"));
+
+        NotificationSendResult result = notificationSender.send(notification);
+
+        assertThat(result.isRetryable()).isTrue();
+        assertThat(result.retryAfter()).isNull();
         mockServer.verify();
     }
 

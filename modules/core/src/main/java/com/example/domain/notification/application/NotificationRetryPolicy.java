@@ -28,9 +28,17 @@ public class NotificationRetryPolicy {
     }
 
     public LocalDateTime nextRetryAt(int retryCount, LocalDateTime attemptedAt) {
+        return nextRetryAt(retryCount, attemptedAt, null);
+    }
+
+    public LocalDateTime nextRetryAt(int retryCount, LocalDateTime attemptedAt, Duration retryAfter) {
         if (isExhausted(retryCount)) {
             throw new IllegalStateException("최대 재시도 횟수를 초과했습니다.");
         }
-        return attemptedAt.plus(retryDelays.get(retryCount));
+        Duration retryDelay = retryAfter == null ? retryDelays.get(retryCount) : retryAfter;
+        if (retryDelay.isZero() || retryDelay.isNegative()) {
+            throw new IllegalArgumentException("retryAfter는 0보다 커야 합니다.");
+        }
+        return attemptedAt.plus(retryDelay);
     }
 }

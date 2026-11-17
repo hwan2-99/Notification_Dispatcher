@@ -21,6 +21,12 @@ class NotificationRetryPolicyTest {
     }
 
     @Test
+    void 외부_API가_지정한_재시도_대기시간을_기본_Backoff보다_우선한다() {
+        assertThat(retryPolicy.nextRetryAt(0, attemptedAt, Duration.ofSeconds(30)))
+                .isEqualTo(attemptedAt.plusSeconds(30));
+    }
+
+    @Test
     void 세_번의_재시도를_모두_사용하면_재시도할_수_없다() {
         assertThat(retryPolicy.isExhausted(3)).isTrue();
         assertThatThrownBy(() -> retryPolicy.nextRetryAt(3, attemptedAt))

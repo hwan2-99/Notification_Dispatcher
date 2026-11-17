@@ -64,6 +64,21 @@ class NotificationResultServiceTest {
     }
 
     @Test
+    void Retry_After가_있으면_외부_API가_지정한_시각까지_재시도를_기다린다() {
+        Notification notification = createProcessingNotification(0);
+        when(notificationRepository.findByRequestId(REQUEST_ID)).thenReturn(Optional.of(notification));
+
+        notificationResultService.complete(REQUEST_ID, NotificationSendResult.retryableFailure(429, "Mock API HTTP 429", Duration.ofSeconds(30)));
+
+        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.RETRY_WAIT);
+        assertThat(Duration.between(
+                notification.getNotificationRetry().getLastAttemptAt(),
+                notification.getNotificationRetry().getNextRetryAt()
+        )).isEqualTo(Duration.ofSeconds(30));
+        verify(notificationRepository).save(notification);
+    }
+
+    @Test
     void 재시도할_수_없는_실패는_실패_상태로_저장한다() {
         Notification notification = createProcessingNotification(0);
         when(notificationRepository.findByRequestId(REQUEST_ID)).thenReturn(Optional.of(notification));
