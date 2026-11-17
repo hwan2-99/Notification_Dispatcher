@@ -3,7 +3,6 @@ package com.example.domain.notification.application;
 import com.example.domain.notification.application.port.in.GetNotificationUseCase;
 import com.example.domain.notification.application.port.in.RegisterNotificationUseCase;
 import com.example.domain.notification.application.port.in.SendNotificationUseCase;
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.application.port.out.NotificationSender;
 import com.example.domain.notification.entity.Notification;
@@ -22,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationService implements RegisterNotificationUseCase, GetNotificationUseCase, SendNotificationUseCase {
 
     private final NotificationRepository notificationRepository;
-    private final NotificationEventPublisher eventPublisher;
+    private final NotificationOutboxService notificationOutboxService;
     private final NotificationSender notificationSender;
     private final NotificationClaimService notificationClaimService;
     private final NotificationResultService notificationResultService;
@@ -39,7 +38,7 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
 
         Notification notification = Notification.create(command.requestId(), command.recipient(), command.channel(), command.title(), command.content(), LocalDateTime.now());
         Notification savedNotification = notificationRepository.save(notification);
-        eventPublisher.publish(new NotificationEvent(savedNotification.getRequestId()));
+        notificationOutboxService.append(savedNotification.getRequestId());
         return NotificationResult.from(savedNotification);
     }
 

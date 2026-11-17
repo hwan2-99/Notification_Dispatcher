@@ -1,6 +1,5 @@
 package com.example.infra.persistence.notification;
 
-import com.example.domain.notification.entity.NotificationRetry;
 import jakarta.persistence.Column;
 import jakarta.persistence.Embeddable;
 import java.time.LocalDateTime;
@@ -11,7 +10,7 @@ import lombok.NoArgsConstructor;
 @Getter
 @Embeddable
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class NotificationRetryValue {
+public class NotificationRetry {
 
     @Column(name = "retry_count", nullable = false)
     private int retryCount;
@@ -31,7 +30,7 @@ public class NotificationRetryValue {
     @Column(name = "server_directed_retry", nullable = false, columnDefinition = "boolean default false")
     private boolean serverDirectedRetry;
 
-    private NotificationRetryValue(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
+    private NotificationRetry(int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
         this.retryCount = retryCount;
         this.lastError = lastError;
         this.lastAttemptAt = lastAttemptAt;
@@ -40,11 +39,11 @@ public class NotificationRetryValue {
         this.serverDirectedRetry = serverDirectedRetry;
     }
 
-    public static NotificationRetryValue from(NotificationRetry notificationRetry) {
-        return new NotificationRetryValue(notificationRetry.getRetryCount(), notificationRetry.getLastError(), notificationRetry.getLastAttemptAt(), notificationRetry.getNextRetryAt(), notificationRetry.getProcessingStartedAt(), notificationRetry.isServerDirectedRetry());
+    public static NotificationRetry from(com.example.domain.notification.entity.NotificationRetry retry) {
+        return new NotificationRetry(retry.getRetryCount(), retry.getLastError(), retry.getLastAttemptAt(), retry.getNextRetryAt(), retry.getProcessingStartedAt(), retry.isServerDirectedRetry());
     }
 
-    public static NotificationRetryValue initial() {
-        return new NotificationRetryValue(0, null, null, null, null, false);
+    public static NotificationRetry initial() {
+        return new NotificationRetry(0, null, null, null, null, false);
     }
 }

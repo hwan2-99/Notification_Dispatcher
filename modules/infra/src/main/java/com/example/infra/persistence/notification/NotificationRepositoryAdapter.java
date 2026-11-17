@@ -51,8 +51,8 @@ public class NotificationRepositoryAdapter implements
     }
 
     @Override
-    public List<String> findRecoverableRequestIds(LocalDateTime currentTime, LocalDateTime pendingCutoff, int limit) {
-        return notificationJpaRepository.findRecoverableRequestIds(NotificationStatus.PENDING, NotificationStatus.RETRY_WAIT, currentTime, pendingCutoff, PageRequest.of(0, limit));
+    public List<String> findDueRetryWaitRequestIds(LocalDateTime currentTime, int limit) {
+        return notificationJpaRepository.findDueRetryWaitRequestIds(NotificationStatus.RETRY_WAIT, currentTime, PageRequest.of(0, limit));
     }
 
     @Override

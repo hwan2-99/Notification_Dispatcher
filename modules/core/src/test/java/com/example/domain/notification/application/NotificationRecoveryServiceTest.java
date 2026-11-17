@@ -36,7 +36,7 @@ class NotificationRecoveryServiceTest {
     @Test
     void 오래된_처리_중_알림을_복구하고_재시도_이벤트를_발행한다() {
         when(notificationRepository.recoverStaleProcessing(any(LocalDateTime.class), any(LocalDateTime.class), any(String.class))).thenReturn(1);
-        when(notificationRepository.findRecoverableRequestIds(any(LocalDateTime.class), any(LocalDateTime.class), eq(100))).thenReturn(List.of("request-1", "request-2"));
+        when(notificationRepository.findDueRetryWaitRequestIds(any(LocalDateTime.class), eq(100))).thenReturn(List.of("request-1", "request-2"));
         ArgumentCaptor<NotificationEvent> eventCaptor = ArgumentCaptor.forClass(NotificationEvent.class);
 
         RecoveryResult result = notificationRecoveryService.recover(Duration.ofSeconds(30), 100);

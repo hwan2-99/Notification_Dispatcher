@@ -18,7 +18,7 @@ public interface NotificationRepository {
 
     int recoverStaleProcessing(LocalDateTime cutoff, LocalDateTime recoveredAt, String errorMessage);
 
-    List<String> findRecoverableRequestIds(LocalDateTime currentTime, LocalDateTime pendingCutoff, int limit);
+    List<String> findDueRetryWaitRequestIds(LocalDateTime currentTime, int limit);
 
     List<Notification> findByStatus(NotificationStatus status, int page, int size);
 

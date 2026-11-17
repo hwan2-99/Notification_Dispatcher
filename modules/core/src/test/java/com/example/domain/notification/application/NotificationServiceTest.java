@@ -8,7 +8,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.application.port.out.NotificationSendResult;
 import com.example.domain.notification.application.port.out.NotificationSender;
@@ -18,8 +17,8 @@ import com.example.domain.notification.entity.NotificationStatus;
 import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
-import java.time.LocalDateTime;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +33,7 @@ class NotificationServiceTest {
     private NotificationRepository notificationRepository;
 
     @Mock
-    private NotificationEventPublisher eventPublisher;
+    private NotificationOutboxService notificationOutboxService;
 
     @Mock
     private NotificationSender notificationSender;
@@ -60,7 +59,7 @@ class NotificationServiceTest {
         assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
         assertThat(result.requestedAt()).isNotNull();
         verify(notificationRepository).save(any(Notification.class));
-        verify(eventPublisher).publish(any(NotificationEvent.class));
+        verify(notificationOutboxService).append(command.requestId());
     }
 
     @Test
@@ -75,7 +74,7 @@ class NotificationServiceTest {
         assertThat(result.requestId()).isEqualTo(command.requestId());
         assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
         verify(notificationRepository, never()).save(any(Notification.class));
-        verify(eventPublisher, never()).publish(any());
+        verify(notificationOutboxService, never()).append(any());
     }
 
     @Test
@@ -87,7 +86,7 @@ class NotificationServiceTest {
         assertThatThrownBy(() -> notificationService.register(command))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_CONFLICT));
         verify(notificationRepository, never()).save(any(Notification.class));
-        verify(eventPublisher, never()).publish(any());
+        verify(notificationOutboxService, never()).append(any());
     }
 
     @Test
@@ -98,7 +97,7 @@ class NotificationServiceTest {
 
         assertThatThrownBy(() -> notificationService.register(command))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
-        verify(eventPublisher, never()).publish(any());
+        verify(notificationOutboxService, never()).append(any());
     }
 
     @Test

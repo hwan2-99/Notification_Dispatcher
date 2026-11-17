@@ -173,18 +173,17 @@ class NotificationRepositoryAdapterTest {
     }
 
     @Test
-    void 복구가_필요한_대기_및_재시도_알림을_조회할_수_있다() {
+    void PENDING은_복구_대상에서_제외하고_만기된_일반_RETRY_WAIT만_조회한다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.findRecoverableRequestIds(REQUESTED_AT.plusSeconds(29), REQUESTED_AT.minusNanos(1), 100)).isEmpty();
-        assertThat(notificationRepository.findRecoverableRequestIds(REQUESTED_AT.plusSeconds(30), REQUESTED_AT, 100)).containsExactly(REQUEST_ID);
+        assertThat(notificationRepository.findDueRetryWaitRequestIds(REQUESTED_AT.plusMinutes(1), 100)).isEmpty();
         assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(5);
         notification.markAsRetryWait("Mock API 503", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt);
         notificationRepository.save(notification);
 
-        assertThat(notificationRepository.findRecoverableRequestIds(nextRetryAt.minusNanos(1), REQUESTED_AT, 100)).isEmpty();
-        assertThat(notificationRepository.findRecoverableRequestIds(nextRetryAt, REQUESTED_AT, 100)).containsExactly(REQUEST_ID);
+        assertThat(notificationRepository.findDueRetryWaitRequestIds(nextRetryAt.minusNanos(1), 100)).isEmpty();
+        assertThat(notificationRepository.findDueRetryWaitRequestIds(nextRetryAt, 100)).containsExactly(REQUEST_ID);
     }
 
     @Test
@@ -198,6 +197,7 @@ class NotificationRepositoryAdapterTest {
 
         assertThat(notificationRepository.findDueServerDirectedRetryRequestIds(nextRetryAt.minusNanos(1), 100)).isEmpty();
         assertThat(notificationRepository.findDueServerDirectedRetryRequestIds(nextRetryAt, 100)).containsExactly(REQUEST_ID);
+        assertThat(notificationRepository.findDueRetryWaitRequestIds(nextRetryAt, 100)).isEmpty();
     }
 
     @Test

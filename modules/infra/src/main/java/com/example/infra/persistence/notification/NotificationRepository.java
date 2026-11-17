@@ -64,21 +64,14 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Query("""
             select notification.requestId
             from NotificationEntity notification
-            where (
-                    notification.status = :pendingStatus
-                    and notification.notificationDate.requestedAt <= :pendingCutoff
-                  )
-               or (
-                    notification.status = :retryWaitStatus
-                    and notification.notificationRetry.nextRetryAt <= :currentTime
-                  )
-            order by notification.notificationDate.requestedAt asc
+            where notification.status = :retryWaitStatus
+              and notification.notificationRetry.serverDirectedRetry = false
+              and notification.notificationRetry.nextRetryAt <= :currentTime
+            order by notification.notificationRetry.nextRetryAt asc
             """)
-    List<String> findRecoverableRequestIds(
-            @Param("pendingStatus") NotificationStatus pendingStatus,
+    List<String> findDueRetryWaitRequestIds(
             @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
             @Param("currentTime") LocalDateTime currentTime,
-            @Param("pendingCutoff") LocalDateTime pendingCutoff,
             Pageable pageable
     );
 

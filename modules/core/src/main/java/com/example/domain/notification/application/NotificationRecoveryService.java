@@ -25,7 +25,7 @@ public class NotificationRecoveryService {
         LocalDateTime recoveredAt = LocalDateTime.now();
         LocalDateTime cutoff = recoveredAt.minus(processingTimeout);
         int recoveredCount = notificationRepository.recoverStaleProcessing(cutoff, recoveredAt, PROCESSING_TIMEOUT_ERROR);
-        List<String> requestIds = notificationRepository.findRecoverableRequestIds(recoveredAt, cutoff, batchSize);
+        List<String> requestIds = notificationRepository.findDueRetryWaitRequestIds(recoveredAt, batchSize);
         requestIds.forEach(requestId -> eventPublisher.publish(new NotificationEvent(requestId)));
         return new RecoveryResult(recoveredCount, requestIds.size());
     }
