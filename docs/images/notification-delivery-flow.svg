@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="820" viewBox="0 0 1600 820" role="img" aria-labelledby="title desc">
+  <title id="title">알림 발송 시스템 전체 처리 흐름</title>
+  <desc id="desc">클라이언트 요청을 Redis로 잠근 뒤 알림과 Outbox를 같은 트랜잭션에 저장하고, Kafka와 Consumer를 거쳐 Mock Send API를 호출한 다음 발송 상태를 기록하고 복구하는 흐름</desc>
+
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0f172a" flood-opacity="0.12"/>
+    </filter>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      .title { font: 700 30px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 16px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #475569; }
+      .stage { font: 700 17px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #334155; letter-spacing: 0.02em; }
+      .node-title { font: 700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #0f172a; }
+      .node-text { font: 400 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #475569; }
+      .edge-label { font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #334155; }
+      .badge { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #ffffff; text-anchor: middle; dominant-baseline: middle; }
+      .node { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; filter: url(#shadow); }
+      .database { fill: #eff6ff; stroke: #93c5fd; stroke-width: 1.5; filter: url(#shadow); }
+      .external { fill: #ecfdf5; stroke: #6ee7b7; stroke-width: 1.5; filter: url(#shadow); }
+      .recovery { fill: #fff7ed; stroke: #fdba74; stroke-width: 1.5; filter: url(#shadow); }
+      .arrow-blue { fill: none; stroke: #2563eb; stroke-width: 3; marker-end: url(#arrow-blue); }
+      .arrow-green { fill: none; stroke: #059669; stroke-width: 3; marker-end: url(#arrow-green); }
+      .arrow-orange { fill: none; stroke: #d97706; stroke-width: 3; stroke-dasharray: 8 7; marker-end: url(#arrow-orange); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="820" rx="24" fill="#f8fafc"/>
+  <text x="64" y="58" class="title">알림 발송 시스템 전체 처리 흐름</text>
+  <text x="64" y="87" class="subtitle">접수 성공, Kafka 발행 성공, 외부 발송 성공을 서로 다른 단계로 추적합니다.</text>
+
+  <rect x="48" y="116" width="300" height="318" rx="18" fill="#eff6ff"/>
+  <rect x="366" y="116" width="446" height="318" rx="18" fill="#f5f3ff"/>
+  <rect x="830" y="116" width="722" height="318" rx="18" fill="#f0fdf4"/>
+  <rect x="48" y="458" width="1504" height="304" rx="18" fill="#fff7ed"/>
+
+  <text x="72" y="151" class="stage">01 · 요청 접수</text>
+  <text x="390" y="151" class="stage">02 · 원자적 저장</text>
+  <text x="854" y="151" class="stage">03 · 비동기 발행과 소비</text>
+  <text x="72" y="493" class="stage">04 · 외부 발송 결과와 복구</text>
+
+  <!-- Client -->
+  <rect x="75" y="204" width="200" height="116" rx="16" class="node"/>
+  <circle cx="95" cy="220" r="15" fill="#2563eb"/>
+  <text x="95" y="220" class="badge">1</text>
+  <text x="175" y="244" text-anchor="middle" class="node-title">Client</text>
+  <text x="175" y="274" text-anchor="middle" class="node-text">POST /notifications</text>
+  <text x="175" y="298" text-anchor="middle" class="node-text">고유한 requestId 전달</text>
+
+  <!-- API + Redis -->
+  <rect x="390" y="192" width="190" height="140" rx="16" class="node"/>
+  <circle cx="410" cy="208" r="15" fill="#2563eb"/>
+  <text x="410" y="208" class="badge">2</text>
+  <text x="485" y="232" text-anchor="middle" class="node-title">Notification API</text>
+  <text x="485" y="262" text-anchor="middle" class="node-text">Redis SET NX 잠금</text>
+  <text x="485" y="286" text-anchor="middle" class="node-text">기존 요청 내용 비교</text>
+  <text x="485" y="310" text-anchor="middle" class="node-text">동시 중복 요청 차단</text>
+
+  <!-- Transaction group -->
+  <rect x="612" y="176" width="176" height="176" rx="18" fill="#ffffff" stroke="#8b5cf6" stroke-width="2" stroke-dasharray="7 6"/>
+  <text x="700" y="202" text-anchor="middle" class="edge-label">하나의 DB 트랜잭션</text>
+  <rect x="632" y="218" width="136" height="52" rx="10" class="database"/>
+  <text x="700" y="241" text-anchor="middle" class="node-title">notifications</text>
+  <text x="700" y="260" text-anchor="middle" class="node-text">PENDING 저장</text>
+  <rect x="632" y="284" width="136" height="52" rx="10" class="database"/>
+  <text x="700" y="307" text-anchor="middle" class="node-title">outbox</text>
+  <text x="700" y="326" text-anchor="middle" class="node-text">PENDING 저장</text>
+  <circle cx="628" cy="192" r="15" fill="#7c3aed"/>
+  <text x="628" y="192" class="badge">3</text>
+
+  <!-- Dispatcher -->
+  <rect x="858" y="204" width="190" height="116" rx="16" class="node"/>
+  <circle cx="878" cy="220" r="15" fill="#059669"/>
+  <text x="878" y="220" class="badge">4</text>
+  <text x="953" y="244" text-anchor="middle" class="node-title">Outbox Dispatcher</text>
+  <text x="953" y="274" text-anchor="middle" class="node-text">조건부 벌크 선점</text>
+  <text x="953" y="298" text-anchor="middle" class="node-text">Kafka 병렬 발행</text>
+
+  <!-- Kafka -->
+  <rect x="1092" y="204" width="176" height="116" rx="16" class="external"/>
+  <circle cx="1112" cy="220" r="15" fill="#059669"/>
+  <text x="1112" y="220" class="badge">5</text>
+  <text x="1180" y="244" text-anchor="middle" class="node-title">Kafka</text>
+  <text x="1180" y="274" text-anchor="middle" class="node-text">requestId Thin Event</text>
+  <text x="1180" y="298" text-anchor="middle" class="node-text">3 partitions</text>
+
+  <!-- Consumer -->
+  <rect x="1312" y="204" width="202" height="116" rx="16" class="node"/>
+  <circle cx="1332" cy="220" r="15" fill="#059669"/>
+  <text x="1332" y="220" class="badge">6</text>
+  <text x="1413" y="244" text-anchor="middle" class="node-title">Kafka Consumer</text>
+  <text x="1413" y="274" text-anchor="middle" class="node-text">concurrency 3</text>
+  <text x="1413" y="298" text-anchor="middle" class="node-text">이벤트 중복 전달 허용</text>
+
+  <!-- Delivery row -->
+  <rect x="1180" y="542" width="260" height="128" rx="16" class="database"/>
+  <circle cx="1200" cy="558" r="15" fill="#d97706"/>
+  <text x="1200" y="558" class="badge">7</text>
+  <text x="1310" y="580" text-anchor="middle" class="node-title">DB 조건부 선점</text>
+  <text x="1310" y="610" text-anchor="middle" class="node-text">PENDING / RETRY_WAIT</text>
+  <text x="1310" y="634" text-anchor="middle" class="node-text">→ PROCESSING</text>
+  <text x="1310" y="658" text-anchor="middle" class="node-text">성공한 Consumer만 발송</text>
+
+  <rect x="842" y="542" width="260" height="128" rx="16" class="external"/>
+  <circle cx="862" cy="558" r="15" fill="#d97706"/>
+  <text x="862" y="558" class="badge">8</text>
+  <text x="972" y="580" text-anchor="middle" class="node-title">Mock Send API</text>
+  <text x="972" y="610" text-anchor="middle" class="node-text">connect / read timeout</text>
+  <text x="972" y="634" text-anchor="middle" class="node-text">2xx · 4xx · 5xx · 429</text>
+  <text x="972" y="658" text-anchor="middle" class="node-text">응답 본문과 requestId 검증</text>
+
+  <rect x="504" y="526" width="260" height="160" rx="16" class="database"/>
+  <text x="634" y="562" text-anchor="middle" class="node-title">발송 결과 저장</text>
+  <text x="634" y="592" text-anchor="middle" class="node-text">SENT · RETRY_WAIT · FAILED</text>
+  <text x="634" y="616" text-anchor="middle" class="node-text">DELIVERY_UNKNOWN · DEAD</text>
+  <line x1="540" y1="642" x2="728" y2="642" stroke="#bfdbfe" stroke-width="2"/>
+  <text x="634" y="668" text-anchor="middle" class="node-text">재시도 횟수 · 오류 · 다음 시각 기록</text>
+
+  <rect x="114" y="542" width="300" height="128" rx="16" class="recovery"/>
+  <text x="264" y="580" text-anchor="middle" class="node-title">Retry &amp; Recovery Scheduler</text>
+  <text x="264" y="610" text-anchor="middle" class="node-text">Retry-After 만기 재발행</text>
+  <text x="264" y="634" text-anchor="middle" class="node-text">오래된 PROCESSING 복구</text>
+  <text x="264" y="658" text-anchor="middle" class="node-text">DEAD는 수동 재처리</text>
+
+  <!-- Main flow arrows -->
+  <path d="M 275 262 L 378 262" class="arrow-blue"/>
+  <text x="327" y="249" text-anchor="middle" class="edge-label">등록 요청</text>
+
+  <path d="M 580 262 L 600 262" class="arrow-blue"/>
+  <text x="590" y="249" text-anchor="middle" class="edge-label">저장</text>
+
+  <path d="M 788 262 L 846 262" class="arrow-green"/>
+  <text x="817" y="249" text-anchor="middle" class="edge-label">폴링</text>
+
+  <path d="M 1048 262 L 1080 262" class="arrow-green"/>
+  <path d="M 1268 262 L 1300 262" class="arrow-green"/>
+
+  <path d="M 1413 320 L 1413 470 Q 1413 510 1373 510 L 1310 510 L 1310 530" class="arrow-orange"/>
+  <text x="1434" y="414" class="edge-label">소비</text>
+
+  <path d="M 1180 606 L 1114 606" class="arrow-orange"/>
+  <path d="M 842 606 L 776 606" class="arrow-orange"/>
+  <text x="809" y="592" text-anchor="middle" class="edge-label">결과</text>
+
+  <!-- Accepted response -->
+  <path d="M 632 366 L 632 392 L 175 392 L 175 332" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="7 6" marker-end="url(#arrow-blue)"/>
+  <text x="405" y="384" text-anchor="middle" class="edge-label">DB commit 후 202 Accepted</text>
+
+  <!-- Recovery arrows -->
+  <path d="M 414 606 L 492 606" class="arrow-orange"/>
+  <path d="M 264 542 L 264 506 L 1180 506 L 1180 332" class="arrow-orange"/>
+  <text x="718" y="496" text-anchor="middle" class="edge-label">만기·복구 이벤트 재발행</text>
+
+  <text x="800" y="794" text-anchor="middle" class="subtitle">파란색: 동기 접수 · 초록색: Outbox/Kafka · 주황색 점선: 발송 및 복구</text>
+</svg>
