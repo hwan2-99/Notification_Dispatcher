@@ -37,15 +37,11 @@ class NotificationResultServiceTest {
 
     @Test
     void 발송_성공_결과를_저장할_수_있다() {
-        Notification notification = createProcessingNotification(0);
-        when(notificationRepository.findByRequestId(REQUEST_ID)).thenReturn(Optional.of(notification));
+        when(notificationRepository.markAsSent(org.mockito.ArgumentMatchers.eq(REQUEST_ID), org.mockito.ArgumentMatchers.any(LocalDateTime.class))).thenReturn(true);
 
         notificationResultService.complete(REQUEST_ID, NotificationSendResult.success(200));
 
-        assertThat(notification.getStatus()).isEqualTo(NotificationStatus.SENT);
-        assertThat(notification.getNotificationDate().getSentAt()).isNotNull();
-        assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
-        verify(notificationRepository).save(notification);
+        verify(notificationRepository).markAsSent(org.mockito.ArgumentMatchers.eq(REQUEST_ID), org.mockito.ArgumentMatchers.any(LocalDateTime.class));
     }
 
     @Test

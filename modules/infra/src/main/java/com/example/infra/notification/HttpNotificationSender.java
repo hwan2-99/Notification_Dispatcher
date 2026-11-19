@@ -60,7 +60,7 @@ public class HttpNotificationSender implements NotificationSender {
                 log.warn("Mock 알림 발송 응답 검증 실패. requestId={}, channel={}, httpStatus={}, elapsedMs={}", notification.getRequestId(), notification.getChannel(), statusCode, elapsedMillis(startedAt));
                 return NotificationSendResult.permanentFailure(statusCode, errorMessage);
             }
-            log.info("Mock 알림 발송 성공. requestId={}, channel={}, httpStatus={}, elapsedMs={}", notification.getRequestId(), notification.getChannel(), statusCode, elapsedMillis(startedAt));
+            log.debug("Mock 알림 발송 성공. requestId={}, channel={}, httpStatus={}, elapsedMs={}", notification.getRequestId(), notification.getChannel(), statusCode, elapsedMillis(startedAt));
             return NotificationSendResult.success(statusCode);
         } catch (RestClientResponseException exception) {
             int statusCode = exception.getStatusCode().value();

@@ -3,6 +3,7 @@ package com.example.infra.redis;
 import com.example.global.aop.Idempotent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
+import java.lang.reflect.Method;
 import java.time.Duration;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -10,7 +11,9 @@ import org.aspectj.lang.ProceedingJoinPoint;
 import org.aspectj.lang.annotation.Around;
 import org.aspectj.lang.annotation.Aspect;
 import org.aspectj.lang.reflect.MethodSignature;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.core.Ordered;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
@@ -24,9 +27,10 @@ public class IdempotentAspect {
 
     private final StringRedisTemplate redisTemplate;
 
-    @Around("@annotation(idempotent)")
-    public Object checkIdempotency(ProceedingJoinPoint joinPoint, Idempotent idempotent) throws Throwable {
+    @Around("@annotation(com.example.global.aop.Idempotent)")
+    public Object checkIdempotency(ProceedingJoinPoint joinPoint) throws Throwable {
         MethodSignature signature = (MethodSignature) joinPoint.getSignature();
+        Idempotent idempotent = findIdempotent(joinPoint, signature);
         String idempotentKey = AspectUtils.parseKey(signature, joinPoint.getArgs(), idempotent.key(), idempotent.prefix());
         Duration expiration = Duration.ofMillis(idempotent.timeUnit().toMillis(idempotent.expiration()));
         Boolean acquired = redisTemplate.opsForValue().setIfAbsent(idempotentKey, "1", expiration);
@@ -45,6 +49,18 @@ public class IdempotentAspect {
         } finally {
             deleteKey(idempotentKey);
         }
+    }
+
+    private Idempotent findIdempotent(ProceedingJoinPoint joinPoint, MethodSignature signature) {
+        Method method = signature.getMethod();
+        if (joinPoint.getTarget() != null) {
+            method = AopUtils.getMostSpecificMethod(method, joinPoint.getTarget().getClass());
+        }
+        Idempotent idempotent = AnnotatedElementUtils.findMergedAnnotation(method, Idempotent.class);
+        if (idempotent == null) {
+            throw new IllegalStateException("@Idempotent 애너테이션을 찾을 수 없습니다.");
+        }
+        return idempotent;
     }
 
     private void deleteKey(String idempotentKey) {

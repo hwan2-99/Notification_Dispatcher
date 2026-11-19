@@ -19,6 +19,12 @@ public class NotificationResultService {
 
     @Transactional
     public void complete(String requestId, NotificationSendResult sendResult) {
+        if (sendResult.isSuccess()) {
+            if (!notificationRepository.markAsSent(requestId, LocalDateTime.now())) {
+                throw new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND);
+            }
+            return;
+        }
         Notification notification = notificationRepository.findByRequestId(requestId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
         applySendResult(notification, sendResult, LocalDateTime.now());
@@ -26,11 +32,6 @@ public class NotificationResultService {
     }
 
     private void applySendResult(Notification notification, NotificationSendResult sendResult, LocalDateTime attemptedAt) {
-        if (sendResult.isSuccess()) {
-            notification.markAsSent(attemptedAt);
-            return;
-        }
-
         if (sendResult.isDeliveryUnknown()) {
             notification.markAsDeliveryUnknown(sendResult.errorMessage(), attemptedAt);
             return;

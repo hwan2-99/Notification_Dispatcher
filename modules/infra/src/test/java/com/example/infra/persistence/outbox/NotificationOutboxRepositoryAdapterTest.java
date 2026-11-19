@@ -11,6 +11,7 @@ import com.example.domain.notification.outbox.NotificationOutboxState;
 import com.example.domain.notification.outbox.NotificationOutboxStatus;
 import com.example.infra.config.JpaConfig;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
@@ -48,6 +49,35 @@ class NotificationOutboxRepositoryAdapterTest {
         assertThat(published.dispatch().state().status()).isEqualTo(NotificationOutboxStatus.PUBLISHED);
         assertThat(published.dispatch().schedule().publishedAt()).isEqualTo(processingStartedAt.plusSeconds(1));
         assertThat(published.dispatch().schedule().processingStartedAt()).isNull();
+    }
+
+    @Test
+    void 여러_Outbox를_한_번에_선점하고_이번_작업이_선점한_항목만_조회한다() {
+        NotificationOutbox first = outboxRepository.save(NotificationOutbox.pending("request-1", CREATED_AT));
+        NotificationOutbox second = outboxRepository.save(NotificationOutbox.pending("request-2", CREATED_AT));
+        LocalDateTime processingStartedAt = CREATED_AT.plusSeconds(1);
+        List<Long> ids = List.of(first.id(), second.id());
+
+        assertThat(outboxRepository.claimAll(ids, processingStartedAt, CREATED_AT.minusSeconds(30))).isEqualTo(2);
+        assertThat(outboxRepository.findClaimed(ids, processingStartedAt))
+                .extracting(NotificationOutbox::id)
+                .containsExactly(first.id(), second.id());
+        assertThat(outboxRepository.claimAll(ids, processingStartedAt.plusSeconds(1), CREATED_AT.minusSeconds(29))).isZero();
+    }
+
+    @Test
+    void 같은_작업에서_발행한_여러_Outbox를_한_번에_완료한다() {
+        NotificationOutbox first = outboxRepository.save(NotificationOutbox.pending("request-1", CREATED_AT));
+        NotificationOutbox second = outboxRepository.save(NotificationOutbox.pending("request-2", CREATED_AT));
+        LocalDateTime processingStartedAt = CREATED_AT.plusSeconds(1);
+        LocalDateTime publishedAt = processingStartedAt.plusSeconds(1);
+        List<Long> ids = List.of(first.id(), second.id());
+        outboxRepository.claimAll(ids, processingStartedAt, CREATED_AT.minusSeconds(30));
+
+        assertThat(outboxRepository.markPublishedAll(ids, processingStartedAt, publishedAt)).isEqualTo(2);
+        assertThat(outboxRepository.findClaimed(ids, processingStartedAt)).isEmpty();
+        assertThat(outboxRepository.findById(first.id()).orElseThrow().dispatch().state().status())
+                .isEqualTo(NotificationOutboxStatus.PUBLISHED);
     }
 
     @Test

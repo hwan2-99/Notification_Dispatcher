@@ -63,6 +63,46 @@ public interface NotificationOutboxJpaRepository extends JpaRepository<Notificat
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update NotificationOutboxEntity outbox
+            set outbox.dispatch.state.status = :processingStatus,
+                outbox.dispatch.schedule.processingStartedAt = :processingStartedAt
+            where outbox.id in :ids
+              and (
+                    (
+                        outbox.dispatch.state.status in :readyStatuses
+                        and outbox.dispatch.schedule.nextAttemptAt <= :processingStartedAt
+                    )
+                    or (
+                        outbox.dispatch.state.status = :processingStatus
+                        and outbox.dispatch.schedule.processingStartedAt <= :processingCutoff
+                    )
+                  )
+            """)
+    int claimAll(
+            @Param("ids") List<Long> ids,
+            @Param("readyStatuses") List<NotificationOutboxStatus> readyStatuses,
+            @Param("processingStatus") NotificationOutboxStatus processingStatus,
+            @Param("processingStartedAt") LocalDateTime processingStartedAt,
+            @Param("processingCutoff") LocalDateTime processingCutoff
+    );
+
+    @Query("""
+            select outbox
+            from NotificationOutboxEntity outbox
+            where outbox.id in :ids
+              and outbox.dispatch.state.status = :processingStatus
+              and outbox.dispatch.schedule.processingStartedAt = :processingStartedAt
+            order by outbox.id
+            """)
+    List<NotificationOutboxEntity> findClaimed(
+            @Param("ids") List<Long> ids,
+            @Param("processingStatus") NotificationOutboxStatus processingStatus,
+            @Param("processingStartedAt") LocalDateTime processingStartedAt
+    );
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update NotificationOutboxEntity outbox
             set outbox.dispatch.state.status = :publishedStatus,
                 outbox.dispatch.schedule.publishedAt = :publishedAt,
                 outbox.dispatch.schedule.nextAttemptAt = null,
@@ -74,6 +114,27 @@ public interface NotificationOutboxJpaRepository extends JpaRepository<Notificat
             """)
     int markPublished(
             @Param("id") Long id,
+            @Param("processingStatus") NotificationOutboxStatus processingStatus,
+            @Param("publishedStatus") NotificationOutboxStatus publishedStatus,
+            @Param("processingStartedAt") LocalDateTime processingStartedAt,
+            @Param("publishedAt") LocalDateTime publishedAt
+    );
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update NotificationOutboxEntity outbox
+            set outbox.dispatch.state.status = :publishedStatus,
+                outbox.dispatch.schedule.publishedAt = :publishedAt,
+                outbox.dispatch.schedule.nextAttemptAt = null,
+                outbox.dispatch.state.lastError = null,
+                outbox.dispatch.schedule.processingStartedAt = null
+            where outbox.id in :ids
+              and outbox.dispatch.state.status = :processingStatus
+              and outbox.dispatch.schedule.processingStartedAt = :processingStartedAt
+            """)
+    int markPublishedAll(
+            @Param("ids") List<Long> ids,
             @Param("processingStatus") NotificationOutboxStatus processingStatus,
             @Param("publishedStatus") NotificationOutboxStatus publishedStatus,
             @Param("processingStartedAt") LocalDateTime processingStartedAt,

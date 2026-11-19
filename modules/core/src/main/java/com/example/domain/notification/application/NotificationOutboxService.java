@@ -4,7 +4,6 @@ import com.example.domain.notification.application.port.out.NotificationOutboxRe
 import com.example.domain.notification.outbox.NotificationOutbox;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -29,18 +28,31 @@ public class NotificationOutboxService {
         LocalDateTime processingStartedAt = LocalDateTime.now();
         LocalDateTime processingCutoff = processingStartedAt.minus(processingTimeout);
         List<Long> ids = outboxRepository.findDispatchableIds(processingStartedAt, processingCutoff, batchSize);
-        List<NotificationOutbox> claimed = new ArrayList<>();
-        for (Long id : ids) {
-            if (outboxRepository.claim(id, processingStartedAt, processingCutoff)) {
-                outboxRepository.findById(id).ifPresent(claimed::add);
-            }
+        if (ids.isEmpty()) {
+            return List.of();
         }
-        return List.copyOf(claimed);
+        outboxRepository.claimAll(ids, processingStartedAt, processingCutoff);
+        return List.copyOf(outboxRepository.findClaimed(ids, processingStartedAt));
     }
 
     @Transactional
     public boolean markPublished(NotificationOutbox outbox) {
         return outboxRepository.markPublished(outbox.id(), outbox.dispatch().schedule().processingStartedAt(), LocalDateTime.now());
+    }
+
+    @Transactional
+    public int markPublished(List<NotificationOutbox> outboxes) {
+        if (outboxes.isEmpty()) {
+            return 0;
+        }
+        LocalDateTime processingStartedAt = outboxes.getFirst().dispatch().schedule().processingStartedAt();
+        boolean containsDifferentClaim = outboxes.stream()
+                .anyMatch(outbox -> !processingStartedAt.equals(outbox.dispatch().schedule().processingStartedAt()));
+        if (containsDifferentClaim) {
+            throw new IllegalArgumentException("같은 시각에 선점한 Outbox만 한 번에 완료할 수 있습니다.");
+        }
+        List<Long> ids = outboxes.stream().map(NotificationOutbox::id).toList();
+        return outboxRepository.markPublishedAll(ids, processingStartedAt, LocalDateTime.now());
     }
 
     @Transactional

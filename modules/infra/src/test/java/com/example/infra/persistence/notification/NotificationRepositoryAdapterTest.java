@@ -296,6 +296,21 @@ class NotificationRepositoryAdapterTest {
                 .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
     }
 
+    @Test
+    void PROCESSING_알림을_조회하지_않고_발송_완료할_수_있다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        LocalDateTime sentAt = PROCESSING_STARTED_AT.plusSeconds(1);
+
+        assertThat(notificationRepository.markAsSent(REQUEST_ID, sentAt)).isTrue();
+        assertThat(notificationRepository.markAsSent(REQUEST_ID, sentAt.plusSeconds(1))).isFalse();
+
+        Notification sent = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
+        assertThat(sent.getStatus()).isEqualTo(NotificationStatus.SENT);
+        assertThat(sent.getNotificationDate().getSentAt()).isEqualTo(sentAt);
+        assertThat(sent.getNotificationRetry().getProcessingStartedAt()).isNull();
+    }
+
     private Notification createNotification() {
         return Notification.create(REQUEST_ID, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", REQUESTED_AT);
     }

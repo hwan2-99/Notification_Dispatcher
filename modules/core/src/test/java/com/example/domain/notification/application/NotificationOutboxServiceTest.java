@@ -17,7 +17,6 @@ import com.example.domain.notification.outbox.NotificationOutboxStatus;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -46,13 +45,19 @@ class NotificationOutboxServiceTest {
     void 발행_가능한_Outbox를_조건부로_선점한다() {
         NotificationOutbox claimed = processingOutbox(1, 0);
         when(outboxRepository.findDispatchableIds(any(), any(), eq(100))).thenReturn(List.of(1L, 2L));
-        when(outboxRepository.claim(eq(1L), any(), any())).thenReturn(true);
-        when(outboxRepository.claim(eq(2L), any(), any())).thenReturn(false);
-        when(outboxRepository.findById(1L)).thenReturn(Optional.of(claimed));
+        when(outboxRepository.claimAll(eq(List.of(1L, 2L)), any(), any())).thenReturn(1);
+        when(outboxRepository.findClaimed(eq(List.of(1L, 2L)), any())).thenReturn(List.of(claimed));
 
         List<NotificationOutbox> result = outboxService.claimDispatchable(Duration.ofSeconds(30), 100);
 
         assertThat(result).containsExactly(claimed);
+    }
+
+    @Test
+    void 발행_가능한_Outbox가_없으면_선점_쿼리를_실행하지_않는다() {
+        when(outboxRepository.findDispatchableIds(any(), any(), eq(100))).thenReturn(List.of());
+
+        assertThat(outboxService.claimDispatchable(Duration.ofSeconds(30), 100)).isEmpty();
     }
 
     @Test
@@ -61,6 +66,15 @@ class NotificationOutboxServiceTest {
         when(outboxRepository.markPublished(eq(1L), eq(outbox.dispatch().schedule().processingStartedAt()), any())).thenReturn(true);
 
         assertThat(outboxService.markPublished(outbox)).isTrue();
+    }
+
+    @Test
+    void 같은_작업에서_발행한_Outbox를_한_번에_완료한다() {
+        NotificationOutbox first = processingOutbox(1, 0);
+        NotificationOutbox second = processingOutbox(2, 0);
+        when(outboxRepository.markPublishedAll(eq(List.of(1L, 2L)), eq(first.dispatch().schedule().processingStartedAt()), any())).thenReturn(2);
+
+        assertThat(outboxService.markPublished(List.of(first, second))).isEqualTo(2);
     }
 
     @Test

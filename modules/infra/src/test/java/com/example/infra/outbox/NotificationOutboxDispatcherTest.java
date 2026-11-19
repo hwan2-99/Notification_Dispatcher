@@ -2,6 +2,7 @@ package com.example.infra.outbox;
 
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.anyList;
 
 import com.example.domain.notification.application.NotificationOutboxService;
 import com.example.domain.notification.event.NotificationEvent;
@@ -50,11 +51,11 @@ class NotificationOutboxDispatcherTest {
         NotificationOutbox outbox = processingOutbox(1);
         when(outboxService.claimDispatchable(properties.processingTimeout(), properties.batchSize())).thenReturn(List.of(outbox));
         when(notificationProducer.send(new NotificationEvent(outbox.event().requestId()))).thenReturn(CompletableFuture.completedFuture(sendResult));
-        when(outboxService.markPublished(outbox)).thenReturn(true);
+        when(outboxService.markPublished(List.of(outbox))).thenReturn(1);
 
         dispatcher.dispatch();
 
-        verify(outboxService).markPublished(outbox);
+        verify(outboxService).markPublished(List.of(outbox));
     }
 
     @Test
@@ -63,6 +64,7 @@ class NotificationOutboxDispatcherTest {
         when(outboxService.claimDispatchable(properties.processingTimeout(), properties.batchSize())).thenReturn(List.of(outbox));
         when(notificationProducer.send(new NotificationEvent(outbox.event().requestId())))
                 .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unavailable")));
+        when(outboxService.markPublished(anyList())).thenReturn(0);
         when(outboxService.markFailed(outbox, "broker unavailable", properties.retryDelay(), properties.maxAttempts())).thenReturn(true);
 
         dispatcher.dispatch();
@@ -76,6 +78,7 @@ class NotificationOutboxDispatcherTest {
         when(outboxService.claimDispatchable(properties.processingTimeout(), properties.batchSize())).thenReturn(List.of(outbox));
         when(notificationProducer.send(new NotificationEvent(outbox.event().requestId())))
                 .thenThrow(new IllegalStateException("serialization failed"));
+        when(outboxService.markPublished(anyList())).thenReturn(0);
         when(outboxService.markFailed(outbox, "serialization failed", properties.retryDelay(), properties.maxAttempts())).thenReturn(true);
 
         dispatcher.dispatch();

@@ -46,6 +46,11 @@ public class NotificationRepositoryAdapter implements
     }
 
     @Override
+    public boolean markAsSent(String requestId, LocalDateTime sentAt) {
+        return notificationJpaRepository.markAsSent(requestId, NotificationStatus.PROCESSING, NotificationStatus.SENT, sentAt) == 1;
+    }
+
+    @Override
     public int recoverStaleProcessing(LocalDateTime cutoff, LocalDateTime recoveredAt, String errorMessage) {
         return notificationJpaRepository.recoverStaleProcessing(NotificationStatus.PROCESSING, NotificationStatus.RETRY_WAIT, cutoff, recoveredAt, errorMessage);
     }

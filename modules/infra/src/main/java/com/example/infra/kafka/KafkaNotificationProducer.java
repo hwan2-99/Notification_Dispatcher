@@ -27,7 +27,7 @@ public class KafkaNotificationProducer {
                     return;
                 }
 
-                log.info("Kafka 알림 이벤트 발행 성공. requestId={}, topic={}, partition={}, offset={}", event.requestId(), topic, result.getRecordMetadata().partition(), result.getRecordMetadata().offset());
+                log.debug("Kafka 알림 이벤트 발행 성공. requestId={}, topic={}, partition={}, offset={}", event.requestId(), topic, result.getRecordMetadata().partition(), result.getRecordMetadata().offset());
             });
             return future;
         } catch (RuntimeException exception) {

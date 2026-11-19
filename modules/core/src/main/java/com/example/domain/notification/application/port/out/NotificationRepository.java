@@ -16,6 +16,8 @@ public interface NotificationRepository {
 
     boolean claimForSending(String requestId, LocalDateTime processingStartedAt);
 
+    boolean markAsSent(String requestId, LocalDateTime sentAt);
+
     int recoverStaleProcessing(LocalDateTime cutoff, LocalDateTime recoveredAt, String errorMessage);
 
     List<String> findDueRetryWaitRequestIds(LocalDateTime currentTime, int limit);

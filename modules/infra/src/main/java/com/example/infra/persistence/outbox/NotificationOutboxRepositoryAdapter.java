@@ -39,8 +39,25 @@ public class NotificationOutboxRepositoryAdapter implements NotificationOutboxRe
     }
 
     @Override
+    public int claimAll(List<Long> ids, LocalDateTime processingStartedAt, LocalDateTime processingCutoff) {
+        return outboxJpaRepository.claimAll(ids, READY_STATUSES, NotificationOutboxStatus.PROCESSING, processingStartedAt, processingCutoff);
+    }
+
+    @Override
+    public List<NotificationOutbox> findClaimed(List<Long> ids, LocalDateTime processingStartedAt) {
+        return outboxJpaRepository.findClaimed(ids, NotificationOutboxStatus.PROCESSING, processingStartedAt).stream()
+                .map(NotificationOutboxEntity::toDomain)
+                .toList();
+    }
+
+    @Override
     public boolean markPublished(Long id, LocalDateTime processingStartedAt, LocalDateTime publishedAt) {
         return outboxJpaRepository.markPublished(id, NotificationOutboxStatus.PROCESSING, NotificationOutboxStatus.PUBLISHED, processingStartedAt, publishedAt) == 1;
+    }
+
+    @Override
+    public int markPublishedAll(List<Long> ids, LocalDateTime processingStartedAt, LocalDateTime publishedAt) {
+        return outboxJpaRepository.markPublishedAll(ids, NotificationOutboxStatus.PROCESSING, NotificationOutboxStatus.PUBLISHED, processingStartedAt, publishedAt);
     }
 
     @Override

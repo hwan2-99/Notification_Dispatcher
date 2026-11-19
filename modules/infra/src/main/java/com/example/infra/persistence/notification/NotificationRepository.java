@@ -44,6 +44,25 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update NotificationEntity notification
+            set notification.status = :sentStatus,
+                notification.notificationDate.sentAt = :sentAt,
+                notification.notificationRetry.nextRetryAt = null,
+                notification.notificationRetry.processingStartedAt = null,
+                notification.notificationRetry.serverDirectedRetry = false
+            where notification.requestId = :requestId
+              and notification.status = :processingStatus
+            """)
+    int markAsSent(
+            @Param("requestId") String requestId,
+            @Param("processingStatus") NotificationStatus processingStatus,
+            @Param("sentStatus") NotificationStatus sentStatus,
+            @Param("sentAt") LocalDateTime sentAt
+    );
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update NotificationEntity notification
             set notification.status = :retryWaitStatus,
                 notification.notificationRetry.lastError = :errorMessage,
                 notification.notificationRetry.lastAttemptAt = :recoveredAt,

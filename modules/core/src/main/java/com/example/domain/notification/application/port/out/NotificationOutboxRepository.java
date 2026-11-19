@@ -15,7 +15,13 @@ public interface NotificationOutboxRepository {
 
     boolean claim(Long id, LocalDateTime processingStartedAt, LocalDateTime processingCutoff);
 
+    int claimAll(List<Long> ids, LocalDateTime processingStartedAt, LocalDateTime processingCutoff);
+
+    List<NotificationOutbox> findClaimed(List<Long> ids, LocalDateTime processingStartedAt);
+
     boolean markPublished(Long id, LocalDateTime processingStartedAt, LocalDateTime publishedAt);
+
+    int markPublishedAll(List<Long> ids, LocalDateTime processingStartedAt, LocalDateTime publishedAt);
 
     boolean markRetryWait(Long id, LocalDateTime processingStartedAt, String errorMessage, LocalDateTime nextAttemptAt, int maxAttempts);
 
