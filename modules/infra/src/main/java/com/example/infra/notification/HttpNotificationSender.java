@@ -66,12 +66,15 @@ public class HttpNotificationSender implements NotificationSender {
             int statusCode = exception.getStatusCode().value();
             String errorMessage = buildHttpErrorMessage(exception);
             log.warn("Mock 알림 발송 HTTP 실패. requestId={}, channel={}, httpStatus={}, elapsedMs={}", notification.getRequestId(), notification.getChannel(), statusCode, elapsedMillis(startedAt), exception);
-            if (statusCode == 429) {
+            if (statusCode == 429 || statusCode == 503) {
                 Duration retryAfter = parseRetryAfter(exception.getResponseHeaders());
                 return NotificationSendResult.retryableFailure(statusCode, errorMessage, retryAfter);
             }
-            if (exception.getStatusCode().is5xxServerError()) {
+            if (statusCode == 500 || statusCode == 502) {
                 return NotificationSendResult.retryableFailure(statusCode, errorMessage);
+            }
+            if (statusCode == 504) {
+                return NotificationSendResult.deliveryUnknown(statusCode, errorMessage);
             }
             return NotificationSendResult.permanentFailure(statusCode, errorMessage);
         } catch (ResourceAccessException exception) {

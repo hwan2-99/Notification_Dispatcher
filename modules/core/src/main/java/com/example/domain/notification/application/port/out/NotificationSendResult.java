@@ -46,7 +46,11 @@ public record NotificationSendResult(
     }
 
     public static NotificationSendResult deliveryUnknown(String errorMessage) {
-        return new NotificationSendResult(Outcome.DELIVERY_UNKNOWN, null, errorMessage, null);
+        return deliveryUnknown(null, errorMessage);
+    }
+
+    public static NotificationSendResult deliveryUnknown(Integer externalStatusCode, String errorMessage) {
+        return new NotificationSendResult(Outcome.DELIVERY_UNKNOWN, externalStatusCode, errorMessage, null);
     }
 
     public boolean isSuccess() {

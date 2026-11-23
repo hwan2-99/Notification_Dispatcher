@@ -168,7 +168,11 @@ Redis TTL이나 Consumer 메모리에 의존하지 않고 DB의 영속 상태를
 |---|---|---|
 | `2xx` + 유효한 성공 본문 | 발송 성공 | `SENT` |
 | `429` + 유효한 `Retry-After` | 제공자가 재시도 시점 지정 | `RETRY_WAIT`, 지정 시각 이후 스케줄러 재발행 |
-| `5xx` | 일시적인 외부 장애 가능성 | `RETRY_WAIT`, Kafka Retry Topic 사용 |
+| `500`, `502` | 일시적인 서버·Gateway 장애 가능성 | `RETRY_WAIT`, Kafka Retry Topic 사용 |
+| `503` + 유효한 `Retry-After` | 서버가 복구 예상 시점 지정 | `RETRY_WAIT`, 지정 시각 이후 Outbox 재발행 |
+| `503` without `Retry-After` | 일시적인 서비스 불가 | `RETRY_WAIT`, Kafka Retry Topic 사용 |
+| `504` | 실제 서버에서 처리된 뒤 응답만 늦었을 가능성 | `DELIVERY_UNKNOWN`, 자동 재시도하지 않음 |
+| 그 외 `5xx` | 기능 미지원 또는 서버 구성 문제 가능성 | `FAILED` |
 | 연결 거부·DNS·connect timeout | 요청이 외부 서버에 도달하지 못한 것으로 판단 | `RETRY_WAIT` |
 | read timeout | 외부 처리 여부를 확정할 수 없음 | `DELIVERY_UNKNOWN`, 자동 재시도하지 않음 |
 | 그 외 `4xx` | 요청을 반복해도 해결되지 않을 가능성이 큼 | `FAILED` |
@@ -178,10 +182,12 @@ Redis TTL이나 Consumer 메모리에 의존하지 않고 DB의 영속 상태를
 
 ### 두 종류의 재시도 경로
 
-- 일반적인 `5xx`와 연결 실패는 `@RetryableTopic`을 통해 Retry Topic에서 다시 소비합니다.
-- `429 Retry-After`는 제공자가 지정한 시각을 DB의 `nextRetryAt`에 저장합니다. 스케줄러가 만기된 알림과 기존 Outbox를 같은 트랜잭션에서 `PENDING`으로 전환합니다. 이후 Dispatcher가 Kafka 발행 결과를 추적하며 실패 시 다시 시도합니다.
+- `500`, `502`, `Retry-After`가 없는 `503`과 연결 실패는 `@RetryableTopic`을 통해 Retry Topic에서 다시 소비합니다.
+- `429` 또는 `503`의 `Retry-After`는 제공자가 지정한 시각을 DB의 `nextRetryAt`에 저장합니다. 스케줄러가 만기된 알림과 기존 Outbox를 같은 트랜잭션에서 `PENDING`으로 전환합니다. 이후 Dispatcher가 Kafka 발행 결과를 추적하며 실패 시 다시 시도합니다.
 
 두 경로 모두 다음 발송 전에 동일한 DB 조건부 선점을 통과해야 합니다.
+
+현재 Mock API 계약에는 세부 오류 코드가 없으므로 HTTP 상태를 명시적으로 허용하는 방식으로 재시도 범위를 제한했습니다. 실제 제공자가 안정적인 오류 코드를 제공한다면 상태 코드보다 `일시 장애`, `영구 오류`, `처리 결과 불명`을 나타내는 제공자 오류 코드를 우선하는 것이 더 정확합니다.
 
 ### 멈춘 작업 복구
 

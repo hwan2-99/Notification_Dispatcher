@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
@@ -21,6 +20,8 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -75,15 +76,61 @@ class HttpNotificationSenderTest {
         mockServer.verify();
     }
 
-    @Test
-    void Mock_API가_서버_오류를_반환하면_재시도_가능한_실패로_분류한다() {
+    @ParameterizedTest
+    @ValueSource(ints = {500, 502, 503})
+    void 일시적인_서버_오류는_재시도_가능한_실패로_분류한다(int statusCode) {
         Notification notification = createNotification();
-        mockServer.expect(requestTo("http://localhost:8081/mock/send")).andRespond(withServerError());
+        mockServer.expect(requestTo("http://localhost:8081/mock/send"))
+                .andRespond(withStatus(HttpStatus.valueOf(statusCode)));
 
         NotificationSendResult result = notificationSender.send(notification);
 
         assertThat(result.isRetryable()).isTrue();
-        assertThat(result.externalStatusCode()).isEqualTo(500);
+        assertThat(result.externalStatusCode()).isEqualTo(statusCode);
+        mockServer.verify();
+    }
+
+    @Test
+    void 서비스_불가_응답의_Retry_After를_재시도_대기시간으로_반영한다() {
+        Notification notification = createNotification();
+        mockServer.expect(requestTo("http://localhost:8081/mock/send"))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE)
+                        .header(HttpHeaders.RETRY_AFTER, "60"));
+
+        NotificationSendResult result = notificationSender.send(notification);
+
+        assertThat(result.isRetryable()).isTrue();
+        assertThat(result.externalStatusCode()).isEqualTo(503);
+        assertThat(result.retryAfter()).isEqualTo(Duration.ofSeconds(60));
+        mockServer.verify();
+    }
+
+    @Test
+    void Gateway_시간_초과는_발송_결과_불명으로_분류한다() {
+        Notification notification = createNotification();
+        mockServer.expect(requestTo("http://localhost:8081/mock/send"))
+                .andRespond(withStatus(HttpStatus.GATEWAY_TIMEOUT));
+
+        NotificationSendResult result = notificationSender.send(notification);
+
+        assertThat(result.isDeliveryUnknown()).isTrue();
+        assertThat(result.externalStatusCode()).isEqualTo(504);
+        mockServer.verify();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {501, 505})
+    void 반복해도_해결되지_않는_서버_오류는_영구_실패로_분류한다(int statusCode) {
+        Notification notification = createNotification();
+        mockServer.expect(requestTo("http://localhost:8081/mock/send"))
+                .andRespond(withStatus(HttpStatus.valueOf(statusCode)));
+
+        NotificationSendResult result = notificationSender.send(notification);
+
+        assertThat(result.isSuccess()).isFalse();
+        assertThat(result.isRetryable()).isFalse();
+        assertThat(result.isDeliveryUnknown()).isFalse();
+        assertThat(result.externalStatusCode()).isEqualTo(statusCode);
         mockServer.verify();
     }
 
