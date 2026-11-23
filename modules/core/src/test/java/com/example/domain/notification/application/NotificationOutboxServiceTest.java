@@ -42,6 +42,24 @@ class NotificationOutboxServiceTest {
     }
 
     @Test
+    void 기존_Outbox를_재발행_대기_상태로_초기화한다() {
+        when(outboxRepository.requeue(eq("request-1"), any())).thenReturn(true);
+
+        outboxService.requeue("request-1");
+
+        verify(outboxRepository).requeue(eq("request-1"), any());
+    }
+
+    @Test
+    void 재발행할_Outbox가_없으면_실패한다() {
+        when(outboxRepository.requeue(eq("request-1"), any())).thenReturn(false);
+
+        assertThatThrownBy(() -> outboxService.requeue("request-1"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("request-1");
+    }
+
+    @Test
     void 발행_가능한_Outbox를_조건부로_선점한다() {
         NotificationOutbox claimed = processingOutbox(1, 0);
         when(outboxRepository.findDispatchableIds(any(), any(), eq(100))).thenReturn(List.of(1L, 2L));

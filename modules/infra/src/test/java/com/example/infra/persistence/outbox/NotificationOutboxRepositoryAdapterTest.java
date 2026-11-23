@@ -52,6 +52,30 @@ class NotificationOutboxRepositoryAdapterTest {
     }
 
     @Test
+    void 발행_완료된_Outbox를_재발행_대기_상태로_초기화한다() {
+        NotificationOutbox saved = outboxRepository.save(NotificationOutbox.pending("request-1", CREATED_AT));
+        LocalDateTime processingStartedAt = CREATED_AT.plusSeconds(1);
+        outboxRepository.claim(saved.id(), processingStartedAt, CREATED_AT.minusSeconds(30));
+        outboxRepository.markPublished(saved.id(), processingStartedAt, processingStartedAt.plusSeconds(1));
+
+        LocalDateTime requeuedAt = processingStartedAt.plusSeconds(2);
+        assertThat(outboxRepository.requeue("request-1", requeuedAt)).isTrue();
+
+        NotificationOutbox requeued = outboxRepository.findById(saved.id()).orElseThrow();
+        assertThat(requeued.dispatch().state().status()).isEqualTo(NotificationOutboxStatus.PENDING);
+        assertThat(requeued.dispatch().state().attemptCount()).isZero();
+        assertThat(requeued.dispatch().state().lastError()).isNull();
+        assertThat(requeued.dispatch().schedule().nextAttemptAt()).isEqualTo(requeuedAt);
+        assertThat(requeued.dispatch().schedule().publishedAt()).isNull();
+        assertThat(requeued.dispatch().schedule().processingStartedAt()).isNull();
+    }
+
+    @Test
+    void 존재하지_않는_Outbox는_재발행_대기로_바꿀_수_없다() {
+        assertThat(outboxRepository.requeue("missing-request", CREATED_AT)).isFalse();
+    }
+
+    @Test
     void 여러_Outbox를_한_번에_선점하고_이번_작업이_선점한_항목만_조회한다() {
         NotificationOutbox first = outboxRepository.save(NotificationOutbox.pending("request-1", CREATED_AT));
         NotificationOutbox second = outboxRepository.save(NotificationOutbox.pending("request-2", CREATED_AT));

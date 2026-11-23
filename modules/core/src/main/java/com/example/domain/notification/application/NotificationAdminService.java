@@ -2,11 +2,9 @@ package com.example.domain.notification.application;
 
 import com.example.domain.notification.application.port.in.GetDeadNotificationsUseCase;
 import com.example.domain.notification.application.port.in.RetryDeadNotificationUseCase;
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationStatus;
-import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.util.List;
@@ -21,7 +19,7 @@ public class NotificationAdminService implements GetDeadNotificationsUseCase, Re
     private static final int MAX_PAGE_SIZE = 100;
 
     private final NotificationRepository notificationRepository;
-    private final NotificationEventPublisher eventPublisher;
+    private final NotificationOutboxService notificationOutboxService;
 
     @Override
     @Transactional(readOnly = true)
@@ -48,7 +46,7 @@ public class NotificationAdminService implements GetDeadNotificationsUseCase, Re
 
         Notification notification = notificationRepository.findByRequestId(requestId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
-        eventPublisher.publish(new NotificationEvent(requestId));
+        notificationOutboxService.requeue(requestId);
         return NotificationResult.from(notification);
     }
 

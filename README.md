@@ -85,7 +85,7 @@
 2. 선점 트랜잭션을 종료한 뒤 Mock Send API를 호출합니다.
 3. 외부 응답을 성공, 재시도 가능, 영구 실패, 결과 불명으로 분류합니다.
 4. 분류 결과를 별도 트랜잭션으로 DB에 반영합니다.
-5. 재시도가 필요하면 Kafka Retry Topic 또는 `Retry-After` 스케줄러가 다시 이벤트를 발행합니다.
+5. 재시도가 필요하면 Kafka Retry Topic을 사용하거나, `Retry-After` 스케줄러가 Outbox를 다시 발행 대기 상태로 전환합니다.
 
 ## 알림 발송을 끝까지 추적하는 방법
 
@@ -113,6 +113,8 @@ Outbox는 알림 발송 상태와 별도로 Kafka 발행 책임을 추적합니�
 PENDING → PROCESSING → PUBLISHED
                └────→ RETRY_WAIT → PROCESSING
                └────→ DEAD
+
+PUBLISHED 또는 DEAD → PENDING  # 알림 재발행 요청
 ```
 
 `notifications.status=SENT`는 외부 발송 결과이고, `notification_outbox.status=PUBLISHED`는 Kafka가 이벤트를 확인했다는 뜻입니다. 두 상태를 같은 성공으로 취급하지 않습니다.
@@ -173,7 +175,7 @@ Redis TTL이나 Consumer 메모리에 의존하지 않고 DB의 영속 상태를
 ### 두 종류의 재시도 경로
 
 - 일반적인 `5xx`와 연결 실패는 `@RetryableTopic`을 통해 Retry Topic에서 다시 소비합니다.
-- `429 Retry-After`는 제공자가 지정한 시각을 DB의 `nextRetryAt`에 저장합니다. 스케줄러가 만기된 항목만 `PENDING`으로 전환하고 커밋 후 재발행합니다.
+- `429 Retry-After`는 제공자가 지정한 시각을 DB의 `nextRetryAt`에 저장합니다. 스케줄러가 만기된 알림과 기존 Outbox를 같은 트랜잭션에서 `PENDING`으로 전환합니다. 이후 Dispatcher가 Kafka 발행 결과를 추적하며 실패 시 다시 시도합니다.
 
 두 경로 모두 다음 발송 전에 동일한 DB 조건부 선점을 통과해야 합니다.
 
@@ -259,7 +261,7 @@ GET /notifications?status=DEAD&page=0&size=20
 POST /notifications/requests/{requestId}/retry
 ```
 
-`DEAD → PENDING`으로 원자적으로 전환한 경우에만 이벤트를 발행합니다. 존재하지 않는 요청은 `404`, `DEAD`가 아닌 요청은 `409`를 반환합니다.
+알림의 `DEAD → PENDING` 전환과 기존 Outbox의 재발행 준비를 같은 트랜잭션에서 처리합니다. Outbox 준비에 실패하면 알림 상태 변경도 롤백합니다. 존재하지 않는 요청은 `404`, `DEAD`가 아닌 요청은 `409`를 반환합니다.
 
 ### 주요 오류 코드
 
@@ -454,7 +456,7 @@ Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에
 - `DEAD` 발생 시 담당자에게 보내는 운영 알림과 관리 UI는 구현하지 않았습니다.
 - Circuit Breaker와 외부 API 처리량에 맞춘 Rate Limiter는 적용하지 않았습니다.
 - 성능 결과는 로컬 단일 환경의 단기 테스트이며 장시간 soak test와 CPU·GC·Kafka lag 관측은 추가로 필요합니다.
-- 등록 시 생성하는 최초 이벤트는 Outbox를 사용하지만, 만기 재시도와 수동 재처리는 트랜잭션 커밋 후 애플리케이션 이벤트로 Kafka에 발행합니다. 모든 재발행 경로를 Outbox로 통일하면 복구 일관성을 더 높일 수 있습니다.
+- `requestId`당 하나의 Outbox 행을 재사용하므로 재발행할 때 이전 발행 시도 횟수와 완료 시각이 초기화됩니다. 발행 이력을 감사 목적으로 보존하려면 발행 시도별 Outbox 행 또는 별도 이력 테이블이 필요합니다.
 
 ### 실제 운영 환경이라면 추가할 것
 

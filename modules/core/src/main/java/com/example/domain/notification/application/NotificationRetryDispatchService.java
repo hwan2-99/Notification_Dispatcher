@@ -1,8 +1,6 @@
 package com.example.domain.notification.application;
 
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
-import com.example.domain.notification.event.NotificationEvent;
 import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -14,7 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class NotificationRetryDispatchService {
 
     private final NotificationRepository notificationRepository;
-    private final NotificationEventPublisher eventPublisher;
+    private final NotificationOutboxService notificationOutboxService;
 
     @Transactional
     public int dispatch(int batchSize) {
@@ -27,7 +25,7 @@ public class NotificationRetryDispatchService {
         int dispatchedCount = 0;
         for (String requestId : requestIds) {
             if (notificationRepository.prepareServerDirectedRetryForDispatch(requestId, currentTime)) {
-                eventPublisher.publish(new NotificationEvent(requestId));
+                notificationOutboxService.requeue(requestId);
                 dispatchedCount++;
             }
         }

@@ -9,6 +9,8 @@ public interface NotificationOutboxRepository {
 
     NotificationOutbox save(NotificationOutbox outbox);
 
+    boolean requeue(String requestId, LocalDateTime nextAttemptAt);
+
     Optional<NotificationOutbox> findById(Long id);
 
     List<Long> findDispatchableIds(LocalDateTime currentTime, LocalDateTime processingCutoff, int limit);

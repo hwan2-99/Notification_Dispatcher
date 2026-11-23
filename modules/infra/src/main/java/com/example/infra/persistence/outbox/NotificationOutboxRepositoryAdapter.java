@@ -24,6 +24,11 @@ public class NotificationOutboxRepositoryAdapter implements NotificationOutboxRe
     }
 
     @Override
+    public boolean requeue(String requestId, LocalDateTime nextAttemptAt) {
+        return outboxJpaRepository.requeue(requestId, NotificationOutboxStatus.PENDING, nextAttemptAt) == 1;
+    }
+
+    @Override
     public Optional<NotificationOutbox> findById(Long id) {
         return outboxJpaRepository.findById(id).map(NotificationOutboxEntity::toDomain);
     }

@@ -6,12 +6,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
 import com.example.domain.notification.entity.NotificationStatus;
-import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.time.LocalDateTime;
@@ -32,7 +30,7 @@ class NotificationAdminServiceTest {
     private NotificationRepository notificationRepository;
 
     @Mock
-    private NotificationEventPublisher eventPublisher;
+    private NotificationOutboxService notificationOutboxService;
 
     @InjectMocks
     private NotificationAdminService notificationAdminService;
@@ -74,7 +72,7 @@ class NotificationAdminServiceTest {
         assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
         assertThat(result.retryCount()).isZero();
         assertThat(result.lastError()).isNull();
-        verify(eventPublisher).publish(new NotificationEvent(REQUEST_ID));
+        verify(notificationOutboxService).requeue(REQUEST_ID);
     }
 
     @Test
@@ -85,7 +83,7 @@ class NotificationAdminServiceTest {
         assertThatThrownBy(() -> notificationAdminService.retryDeadNotification(REQUEST_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOTIFICATION_NOT_FOUND));
-        verify(eventPublisher, never()).publish(new NotificationEvent(REQUEST_ID));
+        verify(notificationOutboxService, never()).requeue(REQUEST_ID);
     }
 
     @Test
@@ -97,7 +95,7 @@ class NotificationAdminServiceTest {
         assertThatThrownBy(() -> notificationAdminService.retryDeadNotification(REQUEST_ID))
                 .isInstanceOfSatisfying(BusinessException.class, exception ->
                         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOTIFICATION_NOT_RETRYABLE));
-        verify(eventPublisher, never()).publish(new NotificationEvent(REQUEST_ID));
+        verify(notificationOutboxService, never()).requeue(REQUEST_ID);
     }
 
     private Notification restoreNotification(NotificationStatus status, int retryCount, String lastError) {

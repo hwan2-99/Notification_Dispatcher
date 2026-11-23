@@ -23,6 +23,13 @@ public class NotificationOutboxService {
     }
 
     @Transactional
+    public void requeue(String requestId) {
+        if (!outboxRepository.requeue(requestId, LocalDateTime.now())) {
+            throw new IllegalStateException("재발행할 Outbox를 찾을 수 없습니다. requestId=" + requestId);
+        }
+    }
+
+    @Transactional
     public List<NotificationOutbox> claimDispatchable(Duration processingTimeout, int batchSize) {
         validate(processingTimeout, batchSize);
         LocalDateTime processingStartedAt = LocalDateTime.now();

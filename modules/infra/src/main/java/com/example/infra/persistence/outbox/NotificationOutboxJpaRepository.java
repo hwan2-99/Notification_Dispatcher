@@ -12,6 +12,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 public interface NotificationOutboxJpaRepository extends JpaRepository<NotificationOutboxEntity, Long> {
 
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            update NotificationOutboxEntity outbox
+            set outbox.dispatch.state.status = :pendingStatus,
+                outbox.dispatch.state.attemptCount = 0,
+                outbox.dispatch.state.lastError = null,
+                outbox.dispatch.schedule.nextAttemptAt = :nextAttemptAt,
+                outbox.dispatch.schedule.publishedAt = null,
+                outbox.dispatch.schedule.processingStartedAt = null
+            where outbox.event.requestId = :requestId
+            """)
+    int requeue(
+            @Param("requestId") String requestId,
+            @Param("pendingStatus") NotificationOutboxStatus pendingStatus,
+            @Param("nextAttemptAt") LocalDateTime nextAttemptAt
+    );
+
     @Query("""
             select outbox.id
             from NotificationOutboxEntity outbox

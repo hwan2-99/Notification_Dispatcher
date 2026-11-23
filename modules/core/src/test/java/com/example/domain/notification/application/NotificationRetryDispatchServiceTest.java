@@ -7,9 +7,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
-import com.example.domain.notification.event.NotificationEvent;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -24,7 +22,7 @@ class NotificationRetryDispatchServiceTest {
     private NotificationRepository notificationRepository;
 
     @Mock
-    private NotificationEventPublisher eventPublisher;
+    private NotificationOutboxService notificationOutboxService;
 
     @InjectMocks
     private NotificationRetryDispatchService retryDispatchService;
@@ -39,8 +37,8 @@ class NotificationRetryDispatchServiceTest {
         int dispatchedCount = retryDispatchService.dispatch(100);
 
         assertThat(dispatchedCount).isEqualTo(1);
-        verify(eventPublisher).publish(new NotificationEvent("request-1"));
-        verify(eventPublisher, never()).publish(new NotificationEvent("request-2"));
+        verify(notificationOutboxService).requeue("request-1");
+        verify(notificationOutboxService, never()).requeue("request-2");
     }
 
     @Test
