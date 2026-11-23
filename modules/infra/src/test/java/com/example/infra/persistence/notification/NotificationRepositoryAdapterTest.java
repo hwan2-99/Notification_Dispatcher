@@ -78,7 +78,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void 알림_발송_상태를_저장할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime sentAt = LocalDateTime.of(2026, 11, 2, 12, 1);
         notification.markAsSent(sentAt);
@@ -93,7 +93,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void 재시도_대기_상태와_실패_정보를_저장할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
         LocalDateTime nextRetryAt = attemptedAt.plusSeconds(5);
@@ -113,27 +113,28 @@ class NotificationRepositoryAdapterTest {
     void 대기_중인_알림은_한_번만_선점할_수_있다() {
         notificationRepository.save(createNotification());
 
-        boolean firstClaim = notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT);
-        boolean secondClaim = notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT.plusSeconds(1));
+        boolean firstClaim = notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT);
+        boolean secondClaim = notificationRepository.claimForSending(REQUEST_ID, "attempt-b", PROCESSING_STARTED_AT.plusSeconds(1));
         Notification claimedNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
 
         assertThat(firstClaim).isTrue();
         assertThat(secondClaim).isFalse();
         assertThat(claimedNotification.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
         assertThat(claimedNotification.getNotificationRetry().getProcessingStartedAt()).isEqualTo(PROCESSING_STARTED_AT);
+        assertThat(claimedNotification.getNotificationRetry().getProcessingAttemptId()).isEqualTo("attempt-a");
     }
 
     @Test
     void 재시도_시간이_지난_알림은_다시_선점할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(5);
         notification.markAsRetryWait("Mock API 503", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt);
         notificationRepository.save(notification);
 
-        boolean beforeDue = notificationRepository.claimForSending(REQUEST_ID, nextRetryAt.minusNanos(1));
-        boolean afterDue = notificationRepository.claimForSending(REQUEST_ID, nextRetryAt);
+        boolean beforeDue = notificationRepository.claimForSending(REQUEST_ID, "attempt-before", nextRetryAt.minusNanos(1));
+        boolean afterDue = notificationRepository.claimForSending(REQUEST_ID, "attempt-after", nextRetryAt);
         Notification claimedNotification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
 
         assertThat(beforeDue).isFalse();
@@ -145,7 +146,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void 처리_제한시간을_초과한_알림을_재시도_대기_상태로_복구할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         LocalDateTime recoveredAt = PROCESSING_STARTED_AT.plusSeconds(31);
 
         int recoveredCount = notificationRepository.recoverStaleProcessing(PROCESSING_STARTED_AT.plusSeconds(30), recoveredAt, "발송 처리 제한시간을 초과했습니다.");
@@ -157,12 +158,13 @@ class NotificationRepositoryAdapterTest {
         assertThat(recoveredNotification.getNotificationRetry().getLastAttemptAt()).isEqualTo(recoveredAt);
         assertThat(recoveredNotification.getNotificationRetry().getNextRetryAt()).isEqualTo(recoveredAt);
         assertThat(recoveredNotification.getNotificationRetry().getProcessingStartedAt()).isNull();
+        assertThat(recoveredNotification.getNotificationRetry().getProcessingAttemptId()).isNull();
     }
 
     @Test
     void 처리_제한시간이_지나지_않은_알림은_복구하지_않는다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
 
         int recoveredCount = notificationRepository.recoverStaleProcessing(PROCESSING_STARTED_AT.minusNanos(1), PROCESSING_STARTED_AT.plusSeconds(1), "발송 처리 제한시간을 초과했습니다.");
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
@@ -176,7 +178,7 @@ class NotificationRepositoryAdapterTest {
     void PENDING은_복구_대상에서_제외하고_만기된_일반_RETRY_WAIT만_조회한다() {
         notificationRepository.save(createNotification());
         assertThat(notificationRepository.findDueRetryWaitRequestIds(REQUESTED_AT.plusMinutes(1), 100)).isEmpty();
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(5);
         notification.markAsRetryWait("Mock API 503", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt);
@@ -189,7 +191,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void Retry_After가_만기된_알림만_전용_재발행_대상으로_조회한다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(30);
         notification.markAsRetryWait("Mock API HTTP 429", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt, true);
@@ -203,7 +205,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void Retry_After_만기_알림은_한_인스턴스만_재발행_준비할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(30);
         notification.markAsRetryWait("Mock API HTTP 429", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt, true);
@@ -223,7 +225,7 @@ class NotificationRepositoryAdapterTest {
     @Test
     void 일반_재시도_알림은_Retry_After_전용_재발행_대상에서_제외한다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         Notification notification = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         LocalDateTime nextRetryAt = PROCESSING_STARTED_AT.plusSeconds(5);
         notification.markAsRetryWait("Mock API HTTP 503", PROCESSING_STARTED_AT.plusSeconds(1), nextRetryAt);
@@ -280,7 +282,7 @@ class NotificationRepositoryAdapterTest {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
-            assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+            assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
             throw new IllegalStateException("발송 실패");
         })).isInstanceOf(IllegalStateException.class);
 
@@ -299,16 +301,35 @@ class NotificationRepositoryAdapterTest {
     @Test
     void PROCESSING_알림을_조회하지_않고_발송_완료할_수_있다() {
         notificationRepository.save(createNotification());
-        assertThat(notificationRepository.claimForSending(REQUEST_ID, PROCESSING_STARTED_AT)).isTrue();
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
         LocalDateTime sentAt = PROCESSING_STARTED_AT.plusSeconds(1);
 
-        assertThat(notificationRepository.markAsSent(REQUEST_ID, sentAt)).isTrue();
-        assertThat(notificationRepository.markAsSent(REQUEST_ID, sentAt.plusSeconds(1))).isFalse();
+        assertThat(notificationRepository.markAsSent(REQUEST_ID, "attempt-a", sentAt)).isTrue();
+        assertThat(notificationRepository.markAsSent(REQUEST_ID, "attempt-a", sentAt.plusSeconds(1))).isFalse();
 
         Notification sent = notificationRepository.findByRequestId(REQUEST_ID).orElseThrow();
         assertThat(sent.getStatus()).isEqualTo(NotificationStatus.SENT);
         assertThat(sent.getNotificationDate().getSentAt()).isEqualTo(sentAt);
         assertThat(sent.getNotificationRetry().getProcessingStartedAt()).isNull();
+        assertThat(sent.getNotificationRetry().getProcessingAttemptId()).isNull();
+    }
+
+    @Test
+    void 복구_후_재선점되면_이전_시도의_결과를_거부한다() {
+        notificationRepository.save(createNotification());
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-a", PROCESSING_STARTED_AT)).isTrue();
+
+        LocalDateTime recoveredAt = PROCESSING_STARTED_AT.plusSeconds(31);
+        assertThat(notificationRepository.recoverStaleProcessing(PROCESSING_STARTED_AT.plusSeconds(30), recoveredAt, "발송 처리 제한시간을 초과했습니다.")).isEqualTo(1);
+        assertThat(notificationRepository.claimForSending(REQUEST_ID, "attempt-b", recoveredAt)).isTrue();
+
+        assertThat(notificationRepository.markAsSent(REQUEST_ID, "attempt-a", recoveredAt.plusSeconds(1))).isFalse();
+        assertThat(notificationRepository.findClaimedForUpdate(REQUEST_ID, "attempt-a")).isEmpty();
+
+        Notification currentAttempt = notificationRepository.findClaimedForUpdate(REQUEST_ID, "attempt-b").orElseThrow();
+        assertThat(currentAttempt.getStatus()).isEqualTo(NotificationStatus.PROCESSING);
+        assertThat(currentAttempt.getNotificationRetry().getProcessingAttemptId()).isEqualTo("attempt-b");
+        assertThat(notificationRepository.markAsSent(REQUEST_ID, "attempt-b", recoveredAt.plusSeconds(2))).isTrue();
     }
 
     private Notification createNotification() {
@@ -317,7 +338,7 @@ class NotificationRepositoryAdapterTest {
 
     private void saveDeadNotification(String requestId, LocalDateTime requestedAt, LocalDateTime attemptedAt) {
         Notification savedNotification = notificationRepository.save(Notification.create(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", requestedAt));
-        assertThat(notificationRepository.claimForSending(requestId, attemptedAt)).isTrue();
+        assertThat(notificationRepository.claimForSending(requestId, "attempt-dead", attemptedAt)).isTrue();
         Notification processingNotification = notificationRepository.findByRequestId(requestId).orElseThrow();
         processingNotification.markAsDead("최대 재시도 횟수 초과", attemptedAt.plusSeconds(1));
         notificationRepository.save(processingNotification);

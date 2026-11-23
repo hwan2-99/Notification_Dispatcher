@@ -52,9 +52,12 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
 
     @Override
     public void send(NotificationEvent event) {
-        notificationClaimService.claim(event.requestId()).ifPresent(notification -> {
-            var sendResult = notificationSender.send(notification);
-            notificationResultService.complete(event.requestId(), sendResult);
+        notificationClaimService.claim(event.requestId()).ifPresent(claimed -> {
+            var sendResult = notificationSender.send(claimed.notification());
+            boolean completed = notificationResultService.complete(event.requestId(), claimed.processingAttemptId(), sendResult);
+            if (!completed) {
+                return;
+            }
             if (sendResult.isRetryable() && sendResult.retryAfter() == null) {
                 throw new NotificationRetryableException(event.requestId(), sendResult.errorMessage());
             }

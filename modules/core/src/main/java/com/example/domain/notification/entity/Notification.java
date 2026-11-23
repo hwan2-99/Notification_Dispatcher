@@ -47,7 +47,11 @@ public class Notification {
     }
 
     public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
-        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt), NotificationRetry.restore(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, serverDirectedRetry));
+        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, null, serverDirectedRetry);
+    }
+
+    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, String processingAttemptId, boolean serverDirectedRetry) {
+        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt), NotificationRetry.restore(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, processingAttemptId, serverDirectedRetry));
     }
 
     public boolean isSent() {

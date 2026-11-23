@@ -6,6 +6,7 @@ import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,11 +18,13 @@ public class NotificationClaimService {
     private final NotificationRepository notificationRepository;
 
     @Transactional
-    public Optional<Notification> claim(String requestId) {
+    public Optional<ClaimedNotification> claim(String requestId) {
         LocalDateTime processingStartedAt = LocalDateTime.now();
-        if (notificationRepository.claimForSending(requestId, processingStartedAt)) {
-            return Optional.of(notificationRepository.findByRequestId(requestId)
-                    .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND)));
+        String processingAttemptId = UUID.randomUUID().toString();
+        if (notificationRepository.claimForSending(requestId, processingAttemptId, processingStartedAt)) {
+            Notification notification = notificationRepository.findByRequestId(requestId)
+                    .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
+            return Optional.of(new ClaimedNotification(notification, processingAttemptId));
         }
 
         if (notificationRepository.findByRequestId(requestId).isEmpty()) {

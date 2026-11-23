@@ -146,7 +146,9 @@ Kafka의 at-least-once 전달에서는 같은 메시지가 다시 소비될 수 
 
 ```sql
 UPDATE notifications
-SET status = 'PROCESSING', processing_started_at = :now
+SET status = 'PROCESSING',
+    processing_started_at = :now,
+    processing_attempt_id = :attemptId
 WHERE request_id = :requestId
   AND (
     status = 'PENDING'
@@ -155,6 +157,8 @@ WHERE request_id = :requestId
 ```
 
 Redis TTL이나 Consumer 메모리에 의존하지 않고 DB의 영속 상태를 최종 판단 기준으로 사용하므로, 시간이 지난 뒤 메시지가 재전달돼도 이미 완료된 `SENT` 알림은 다시 발송되지 않습니다.
+
+선점할 때마다 UUID 기반 `processingAttemptId`를 새로 발급합니다. 외부 API 호출이 끝난 뒤에도 `requestId`, `PROCESSING`, `processingAttemptId`가 모두 일치할 때만 성공·실패 결과를 반영합니다. 복구된 작업 A를 다른 Consumer B가 다시 선점한 경우 A의 늦은 결과는 B의 상태를 변경하지 않고 폐기됩니다.
 
 ## 실패 분류와 재시도
 
@@ -182,6 +186,8 @@ Redis TTL이나 Consumer 메모리에 의존하지 않고 DB의 영속 상태를
 ### 멈춘 작업 복구
 
 Consumer가 `PROCESSING`을 저장한 뒤 프로세스가 종료되면 해당 알림이 영원히 처리 중으로 남을 수 있습니다. 복구 스케줄러는 기본 30초 이상 지난 `PROCESSING`을 `RETRY_WAIT`로 바꾸고, 재처리 이벤트를 발행합니다.
+
+복구할 때는 기존 `processingAttemptId`를 제거하고, 재선점 시 새로운 ID를 저장합니다. 이 식별자는 오래된 결과가 현재 처리 상태를 덮는 것을 방지하지만 이미 실행된 외부 API 호출을 취소하지는 못합니다.
 
 외부 API 성공 직후 애플리케이션이 종료되면 DB에는 성공이 반영되지 않을 수 있습니다. 이 경우 외부 API가 `requestId` 기반 멱등성을 지원해야 완전한 중복 방지가 가능합니다. 현재 Mock API 계약에는 그 보장이 명시되어 있지 않아 프로젝트가 단독으로 exactly-once 발송을 보장한다고 주장하지 않습니다.
 

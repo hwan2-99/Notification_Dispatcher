@@ -34,28 +34,29 @@ class NotificationClaimServiceTest {
     @Test
     void 대기_중인_알림의_발송_권한을_선점할_수_있다() {
         Notification processingNotification = createProcessingNotification();
-        when(notificationRepository.claimForSending(eq(REQUEST_ID), any(LocalDateTime.class))).thenReturn(true);
+        when(notificationRepository.claimForSending(eq(REQUEST_ID), any(String.class), any(LocalDateTime.class))).thenReturn(true);
         when(notificationRepository.findByRequestId(REQUEST_ID)).thenReturn(Optional.of(processingNotification));
 
-        Optional<Notification> claimedNotification = notificationClaimService.claim(REQUEST_ID);
+        Optional<ClaimedNotification> claimedNotification = notificationClaimService.claim(REQUEST_ID);
 
-        assertThat(claimedNotification).contains(processingNotification);
-        assertThat(claimedNotification.orElseThrow().getStatus()).isEqualTo(NotificationStatus.PROCESSING);
+        assertThat(claimedNotification.orElseThrow().notification()).isEqualTo(processingNotification);
+        assertThat(claimedNotification.orElseThrow().processingAttemptId()).isNotBlank();
+        assertThat(claimedNotification.orElseThrow().notification().getStatus()).isEqualTo(NotificationStatus.PROCESSING);
     }
 
     @Test
     void 다른_소비자가_선점한_알림은_다시_선점하지_않는다() {
-        when(notificationRepository.claimForSending(eq(REQUEST_ID), any(LocalDateTime.class))).thenReturn(false);
+        when(notificationRepository.claimForSending(eq(REQUEST_ID), any(String.class), any(LocalDateTime.class))).thenReturn(false);
         when(notificationRepository.findByRequestId(REQUEST_ID)).thenReturn(Optional.of(createProcessingNotification()));
 
-        Optional<Notification> claimedNotification = notificationClaimService.claim(REQUEST_ID);
+        Optional<ClaimedNotification> claimedNotification = notificationClaimService.claim(REQUEST_ID);
 
         assertThat(claimedNotification).isEmpty();
     }
 
     @Test
     void 등록되지_않은_알림은_선점할_수_없다() {
-        when(notificationRepository.claimForSending(eq(REQUEST_ID), any(LocalDateTime.class))).thenReturn(false);
+        when(notificationRepository.claimForSending(eq(REQUEST_ID), any(String.class), any(LocalDateTime.class))).thenReturn(false);
         when(notificationRepository.findByRequestId(REQUEST_ID)).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> notificationClaimService.claim(REQUEST_ID))

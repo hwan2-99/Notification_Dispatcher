@@ -1,12 +1,14 @@
 package com.example.infra.persistence.notification;
 
 import com.example.domain.notification.entity.NotificationStatus;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,7 +24,8 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
     @Query("""
             update NotificationEntity notification
             set notification.status = :processingStatus,
-                notification.notificationRetry.processingStartedAt = :processingStartedAt
+                notification.notificationRetry.processingStartedAt = :processingStartedAt,
+                notification.notificationRetry.processingAttemptId = :processingAttemptId
             where notification.requestId = :requestId
               and (
                     notification.status = :pendingStatus
@@ -37,6 +40,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             @Param("pendingStatus") NotificationStatus pendingStatus,
             @Param("retryWaitStatus") NotificationStatus retryWaitStatus,
             @Param("processingStatus") NotificationStatus processingStatus,
+            @Param("processingAttemptId") String processingAttemptId,
             @Param("processingStartedAt") LocalDateTime processingStartedAt
     );
 
@@ -48,15 +52,32 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
                 notification.notificationDate.sentAt = :sentAt,
                 notification.notificationRetry.nextRetryAt = null,
                 notification.notificationRetry.processingStartedAt = null,
+                notification.notificationRetry.processingAttemptId = null,
                 notification.notificationRetry.serverDirectedRetry = false
             where notification.requestId = :requestId
               and notification.status = :processingStatus
+              and notification.notificationRetry.processingAttemptId = :processingAttemptId
             """)
     int markAsSent(
             @Param("requestId") String requestId,
             @Param("processingStatus") NotificationStatus processingStatus,
             @Param("sentStatus") NotificationStatus sentStatus,
+            @Param("processingAttemptId") String processingAttemptId,
             @Param("sentAt") LocalDateTime sentAt
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.requestId = :requestId
+              and notification.status = :processingStatus
+              and notification.notificationRetry.processingAttemptId = :processingAttemptId
+            """)
+    Optional<NotificationEntity> findClaimedForUpdate(
+            @Param("requestId") String requestId,
+            @Param("processingStatus") NotificationStatus processingStatus,
+            @Param("processingAttemptId") String processingAttemptId
     );
 
     @Transactional
@@ -68,6 +89,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
                 notification.notificationRetry.lastAttemptAt = :recoveredAt,
                 notification.notificationRetry.nextRetryAt = :recoveredAt,
                 notification.notificationRetry.processingStartedAt = null,
+                notification.notificationRetry.processingAttemptId = null,
                 notification.notificationRetry.serverDirectedRetry = false
             where notification.status = :processingStatus
               and notification.notificationRetry.processingStartedAt <= :cutoff
@@ -117,6 +139,7 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
                 notification.notificationRetry.lastAttemptAt = null,
                 notification.notificationRetry.nextRetryAt = null,
                 notification.notificationRetry.processingStartedAt = null,
+                notification.notificationRetry.processingAttemptId = null,
                 notification.notificationRetry.serverDirectedRetry = false
             where notification.requestId = :requestId
               and notification.status = :deadStatus

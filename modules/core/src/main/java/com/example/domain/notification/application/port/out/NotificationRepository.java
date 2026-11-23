@@ -14,9 +14,11 @@ public interface NotificationRepository {
 
     boolean existsByRequestId(String requestId);
 
-    boolean claimForSending(String requestId, LocalDateTime processingStartedAt);
+    boolean claimForSending(String requestId, String processingAttemptId, LocalDateTime processingStartedAt);
 
-    boolean markAsSent(String requestId, LocalDateTime sentAt);
+    boolean markAsSent(String requestId, String processingAttemptId, LocalDateTime sentAt);
+
+    Optional<Notification> findClaimedForUpdate(String requestId, String processingAttemptId);
 
     int recoverStaleProcessing(LocalDateTime cutoff, LocalDateTime recoveredAt, String errorMessage);
 

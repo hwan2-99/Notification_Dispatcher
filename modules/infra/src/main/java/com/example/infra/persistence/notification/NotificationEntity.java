@@ -85,6 +85,6 @@ public class NotificationEntity extends BaseEntity {
 
     public Notification toDomain() {
         NotificationRetry retry = notificationRetry == null ? NotificationRetry.initial() : notificationRetry;
-        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retry.getRetryCount(), retry.getLastError(), retry.getLastAttemptAt(), retry.getNextRetryAt(), retry.getProcessingStartedAt(), retry.isServerDirectedRetry());
+        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retry.getRetryCount(), retry.getLastError(), retry.getLastAttemptAt(), retry.getNextRetryAt(), retry.getProcessingStartedAt(), retry.getProcessingAttemptId(), retry.isServerDirectedRetry());
     }
 }

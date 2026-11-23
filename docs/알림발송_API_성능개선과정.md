@@ -121,10 +121,11 @@ Kafka 발행과 외부 발송이 성공할 때마다 INFO 로그를 기록했습
 UPDATE notifications
 SET status = 'SENT', sent_at = :sentAt, ...
 WHERE request_id = :requestId
-  AND status = 'PROCESSING';
+  AND status = 'PROCESSING'
+  AND processing_attempt_id = :processingAttemptId;
 ```
 
-성공 경로의 SELECT와 엔티티 변환을 제거했습니다. 변경 행이 1이 아니면 정상적인 상태 전이가 아니므로 오류로 처리합니다. 실패 결과는 재시도 횟수와 오류 정책을 도메인에서 계산해야 하므로 기존 조회·상태 전이 방식을 유지했습니다.
+성공 경로의 SELECT와 엔티티 변환을 제거했습니다. 선점마다 UUID 기반 `processingAttemptId`를 저장하고 결과 반영 조건에도 포함해, 복구 후 다른 Consumer가 재선점한 상태를 이전 작업의 늦은 결과가 변경하지 못하게 했습니다. 실패 결과는 재시도 횟수와 오류 정책을 도메인에서 계산해야 하므로 현재 선점 ID가 일치하는 행을 잠근 뒤 도메인 상태 전이를 적용합니다.
 
 ### 5.4 풀·배치·동시성 조정
 
@@ -190,7 +191,7 @@ p95와 평균은 개선됐지만 p99는 좋아지지 않았습니다. 대부분�
 
 ### direct-update를 채택한 이유
 
-`direct-update`는 기준 실험보다 실제 처리량이 높고, dropped와 p95가 모두 감소했습니다. 성공 상태 전이는 현재 상태가 `PROCESSING`인지 확인하는 단일 UPDATE로 안전하게 표현할 수 있으므로 현재 코드에 반영했습니다.
+`direct-update`는 기준 실험보다 실제 처리량이 높고, dropped와 p95가 모두 감소했습니다. 성공 상태 전이는 현재 상태가 `PROCESSING`이고 `processingAttemptId`가 이번 선점과 일치하는지 확인하는 단일 UPDATE로 표현할 수 있으므로 현재 코드에 반영했습니다.
 
 ### split-worker 결과를 구조 자체의 실패로 단정하지 않는 이유
 

@@ -29,6 +29,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
 
+    private static final String PROCESSING_ATTEMPT_ID = "attempt-a";
+
     @Mock
     private NotificationRepository notificationRepository;
 
@@ -125,13 +127,14 @@ class NotificationServiceTest {
         Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
         NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
         NotificationSendResult sendResult = NotificationSendResult.success(200);
-        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(processingNotification));
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
         when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(true);
 
         notificationService.send(event);
 
         verify(notificationSender).send(processingNotification);
-        verify(notificationResultService).complete(event.requestId(), sendResult);
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
     }
 
     @Test
@@ -139,13 +142,14 @@ class NotificationServiceTest {
         Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
         NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
         NotificationSendResult sendResult = NotificationSendResult.retryableFailure(503, "Mock API HTTP 503");
-        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(processingNotification));
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
         when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(true);
 
         assertThatThrownBy(() -> notificationService.send(event))
                 .isInstanceOfSatisfying(NotificationRetryableException.class, exception -> assertThat(exception.getRequestId()).isEqualTo(event.requestId()));
 
-        verify(notificationResultService).complete(event.requestId(), sendResult);
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
     }
 
     @Test
@@ -153,12 +157,13 @@ class NotificationServiceTest {
         Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
         NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
         NotificationSendResult sendResult = NotificationSendResult.retryableFailure(429, "Mock API HTTP 429", Duration.ofSeconds(30));
-        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(processingNotification));
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
         when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(true);
 
         notificationService.send(event);
 
-        verify(notificationResultService).complete(event.requestId(), sendResult);
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
     }
 
     @Test
@@ -169,19 +174,33 @@ class NotificationServiceTest {
         notificationService.send(event);
 
         verify(notificationSender, never()).send(any());
-        verify(notificationResultService, never()).complete(any(), any());
+        verify(notificationResultService, never()).complete(any(), any(), any());
     }
 
     @Test
     void 예상하지_못한_발송_예외가_발생하면_결과를_저장하지_않는다() {
         Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
         NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
-        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(processingNotification));
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
         doThrow(new IllegalStateException("Mock API 발송 실패")).when(notificationSender).send(processingNotification);
 
         assertThatThrownBy(() -> notificationService.send(event)).isInstanceOf(IllegalStateException.class);
 
-        verify(notificationResultService, never()).complete(any(), any());
+        verify(notificationResultService, never()).complete(any(), any(), any());
+    }
+
+    @Test
+    void 선점권을_잃은_재시도_결과는_Kafka_재시도_예외를_발생시키지_않는다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.retryableFailure(503, "Mock API HTTP 503");
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
+        when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(false);
+
+        notificationService.send(event);
+
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
     }
 
     private RegisterNotificationCommand createCommand(String requestId) {
@@ -190,5 +209,9 @@ class NotificationServiceTest {
 
     private Notification restoreNotification(NotificationStatus status, LocalDateTime sentAt) {
         return Notification.restore(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", status, LocalDateTime.of(2026, 11, 3, 11, 0), sentAt);
+    }
+
+    private ClaimedNotification claimed(Notification notification) {
+        return new ClaimedNotification(notification, PROCESSING_ATTEMPT_ID);
     }
 }

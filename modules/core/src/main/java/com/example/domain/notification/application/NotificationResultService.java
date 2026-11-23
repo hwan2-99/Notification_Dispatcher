@@ -18,17 +18,28 @@ public class NotificationResultService {
     private final NotificationRetryPolicy retryPolicy;
 
     @Transactional
-    public void complete(String requestId, NotificationSendResult sendResult) {
+    public boolean complete(String requestId, String processingAttemptId, NotificationSendResult sendResult) {
         if (sendResult.isSuccess()) {
-            if (!notificationRepository.markAsSent(requestId, LocalDateTime.now())) {
-                throw new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND);
+            if (notificationRepository.markAsSent(requestId, processingAttemptId, LocalDateTime.now())) {
+                return true;
             }
-            return;
+            validateNotificationExists(requestId);
+            return false;
         }
-        Notification notification = notificationRepository.findByRequestId(requestId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
+        Notification notification = notificationRepository.findClaimedForUpdate(requestId, processingAttemptId).orElse(null);
+        if (notification == null) {
+            validateNotificationExists(requestId);
+            return false;
+        }
         applySendResult(notification, sendResult, LocalDateTime.now());
         notificationRepository.save(notification);
+        return true;
+    }
+
+    private void validateNotificationExists(String requestId) {
+        if (!notificationRepository.existsByRequestId(requestId)) {
+            throw new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND);
+        }
     }
 
     private void applySendResult(Notification notification, NotificationSendResult sendResult, LocalDateTime attemptedAt) {

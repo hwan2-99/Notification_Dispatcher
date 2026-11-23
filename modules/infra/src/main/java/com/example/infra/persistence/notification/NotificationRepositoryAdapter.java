@@ -40,14 +40,20 @@ public class NotificationRepositoryAdapter implements
     }
 
     @Override
-    public boolean claimForSending(String requestId, LocalDateTime processingStartedAt) {
-        int updatedRows = notificationJpaRepository.claimForSending(requestId, NotificationStatus.PENDING, NotificationStatus.RETRY_WAIT, NotificationStatus.PROCESSING, processingStartedAt);
+    public boolean claimForSending(String requestId, String processingAttemptId, LocalDateTime processingStartedAt) {
+        int updatedRows = notificationJpaRepository.claimForSending(requestId, NotificationStatus.PENDING, NotificationStatus.RETRY_WAIT, NotificationStatus.PROCESSING, processingAttemptId, processingStartedAt);
         return updatedRows == 1;
     }
 
     @Override
-    public boolean markAsSent(String requestId, LocalDateTime sentAt) {
-        return notificationJpaRepository.markAsSent(requestId, NotificationStatus.PROCESSING, NotificationStatus.SENT, sentAt) == 1;
+    public boolean markAsSent(String requestId, String processingAttemptId, LocalDateTime sentAt) {
+        return notificationJpaRepository.markAsSent(requestId, NotificationStatus.PROCESSING, NotificationStatus.SENT, processingAttemptId, sentAt) == 1;
+    }
+
+    @Override
+    public Optional<Notification> findClaimedForUpdate(String requestId, String processingAttemptId) {
+        return notificationJpaRepository.findClaimedForUpdate(requestId, NotificationStatus.PROCESSING, processingAttemptId)
+                .map(NotificationEntity::toDomain);
     }
 
     @Override
