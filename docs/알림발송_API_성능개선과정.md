@@ -227,7 +227,43 @@ Redis SET NX
 - 30초 테스트만으로 장시간 운영 안정성을 보장하지 않습니다.
 - CPU, 메모리, GC, Hikari 대기, MySQL slow query, Kafka lag를 수집하지 않아 병목 원인을 확정하지 않습니다.
 
-## 9. 재현 방법
+## 9. 관측 환경이 있었다면 이렇게 검증했을 것
+
+현재 테스트에서는 k6의 처리량과 응답시간, 코드 경로를 함께 보고 병목을 추정했습니다. CPU, GC, 커넥션 대기, SQL 실행시간과 Kafka lag를 같은 시간축으로 수집하지 못했으므로 특정 자원이 병목이었다고 확정하지 않았습니다. 운영 수준의 관측 환경을 사용할 수 있었다면 다음과 같이 구성했을 것입니다.
+
+```text
+Spring Boot Actuator + Micrometer ─┐
+MySQL / Kafka Exporter ────────────┼→ Prometheus → Grafana
+k6 테스트 지표 ────────────────────┘
+```
+
+각 부하 테스트에는 `testRunId`, Git commit, Worker 활성화 여부, RPS, VU, Outbox batch와 Consumer concurrency를 함께 기록합니다. 동일한 인프라에서 워밍업 후 같은 시나리오를 최소 3회 실행하고, 변경 전후의 중앙값과 편차를 비교해 일회성 결과를 개선 근거로 사용하지 않습니다.
+
+| 영역 | 수집할 주요 지표 | 지표로 판단할 내용 |
+|---|---|---|
+| API | 요청 RPS, 실패율, p95·p99, active request | 등록 API 자체가 목표 SLO를 만족하는지 확인 |
+| HikariCP | active/max, idle, pending, acquire time, timeout | 커넥션 풀 포화 또는 긴 트랜잭션 여부 확인 |
+| JVM·호스트 | CPU, heap, allocation rate, GC pause, thread 수, disk I/O | CPU 포화, GC 정지, 로그·디스크 경쟁 여부 확인 |
+| MySQL | QPS, 쿼리 p95, slow query, lock wait, active transaction | 쿼리 왕복, 인덱스, 잠금 경합이 병목인지 확인 |
+| Kafka | Producer latency·error, Consumer lag, 처리율 | 발행 지연 또는 Consumer 처리량 부족 여부 확인 |
+| Outbox | 상태별 건수, 가장 오래된 미발행 이벤트의 나이, 배치 처리시간 | API 접수 이후 Kafka 발행이 밀리는지 확인 |
+| 외부 발송 | 호출 p95·p99, 상태 코드별 실패율, retry·DEAD·DELIVERY_UNKNOWN 증가율 | 외부 API가 종단 처리량과 재시도 폭주에 미치는 영향 확인 |
+
+이번에 세운 병목 가설은 다음 지표로 검증했을 것입니다.
+
+| 가설 | 확인 방법 | 가설이 맞다면 기대할 변화 |
+|---|---|---|
+| Outbox 건별 DB 왕복이 병목 | 등록 1건당 SQL 수, MySQL QPS, Hikari pending을 변경 전후 비교 | 벌크 처리 후 SQL 수와 커넥션 대기가 감소 |
+| 발송 성공 전 SELECT가 불필요 | 성공 1건당 SELECT 수와 Consumer 처리시간 비교 | 직접 UPDATE 후 SELECT 수와 처리시간 감소 |
+| 성공 INFO 로그가 I/O를 경쟁 | 로그 출력량, 프로세스 CPU, disk I/O와 p99의 상관관계 확인 | DEBUG 조정 후 I/O와 긴 지연 요청 감소 |
+| Worker가 등록 API와 자원을 경쟁 | Worker on/off에서 API p95, Hikari pending, CPU, Kafka lag 비교 | Worker off에서 API는 개선되고 Worker on에서 자원 포화가 관찰됨 |
+| Consumer 동시성이 부족 | 파티션별 lag와 외부 발송 처리율 확인 | concurrency 조정 후 lag 증가세가 멈추고 처리율 증가 |
+
+예를 들어 API p95 상승과 동시에 Hikari pending·acquire time이 증가하면 풀 크기만 바로 늘리지 않고 긴 트랜잭션과 SQL 시간을 먼저 확인합니다. Hikari는 여유가 있지만 MySQL query p95와 lock wait가 높다면 인덱스와 트랜잭션 경합을 점검합니다. API는 정상인데 Outbox의 oldest age나 Kafka lag만 계속 증가한다면 등록 API가 아니라 Worker 또는 외부 발송 경로의 병목으로 판단합니다. CPU와 GC pause가 p99 상승 시점과 겹친다면 객체 할당과 JVM 설정을 우선 분석합니다.
+
+개선 후에는 k6 p95만 비교하지 않고 `실패율 < 1%`, `dropped iteration = 0`, Hikari pending의 지속 증가 없음, Kafka lag와 Outbox oldest age가 테스트 종료 후 정상적으로 수렴하는지까지 확인했을 것입니다. 이 과정을 거쳐야 Outbox 벌크 처리, 직접 UPDATE, 풀·동시성 조정 중 어떤 변경이 실제 개선에 기여했는지 객관적으로 설명할 수 있습니다.
+
+## 10. 재현 방법
 
 ### 인프라와 애플리케이션
 
@@ -260,7 +296,7 @@ VUS=10 ITERATIONS=100 MAX_WAIT_SECONDS=30 P95_MS=5000 \
   ./performance/k6/run.sh delivery
 ```
 
-## 10. 결과 리포트
+## 11. 결과 리포트
 
 - [20 RPS 확인](../performance/k6/results/unique-registration-report.html)
 - [200 RPS 초기 측정](../performance/k6/results/unique-registration-200rps-report.html)
@@ -271,7 +307,7 @@ VUS=10 ITERATIONS=100 MAX_WAIT_SECONDS=30 P95_MS=5000 \
 - [1,000 RPS split-worker 실험](../performance/k6/results/unique-registration-1000rps-split-worker-report.html)
 - [1,000 RPS API-only 실험](../performance/k6/results/unique-registration-1000rps-api-only-report.html)
 
-## 11. 다음 단계
+## 12. 다음 단계
 
 우선순위는 단순히 스레드나 커넥션 수를 더 늘리는 것이 아니라 다음 데이터를 함께 수집하는 것입니다.
 
