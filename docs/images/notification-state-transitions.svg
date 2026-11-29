@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="860" viewBox="0 0 1600 860" role="img" aria-labelledby="title desc">
+  <title id="title">알림 상태 전이</title>
+  <desc id="desc">알림 요청이 PENDING에서 PROCESSING으로 선점된 뒤 성공, 재시도, 영구 실패, 결과 불명, DEAD 상태로 전이되고 DEAD 알림은 수동으로 재처리되는 흐름</desc>
+
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#0f172a" flood-opacity="0.12"/>
+    </filter>
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#2563eb"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#059669"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/>
+    </marker>
+    <marker id="arrow-orange" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#d97706"/>
+    </marker>
+    <style>
+      .title { font: 700 31px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #0f172a; }
+      .subtitle { font: 400 16px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #475569; }
+      .stage { font: 700 16px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #334155; letter-spacing: 0.02em; }
+      .state { font: 700 21px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #0f172a; text-anchor: middle; }
+      .state-ko { font: 400 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #475569; text-anchor: middle; }
+      .edge-label { font: 600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #334155; text-anchor: middle; }
+      .edge-note { font: 400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", sans-serif; fill: #64748b; text-anchor: middle; }
+      .badge { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #ffffff; text-anchor: middle; dominant-baseline: middle; }
+      .pending { fill: #eff6ff; stroke: #60a5fa; stroke-width: 2; filter: url(#shadow); }
+      .processing { fill: #f5f3ff; stroke: #8b5cf6; stroke-width: 2; filter: url(#shadow); }
+      .retry { fill: #fff7ed; stroke: #fb923c; stroke-width: 2; filter: url(#shadow); }
+      .success { fill: #ecfdf5; stroke: #34d399; stroke-width: 2; filter: url(#shadow); }
+      .failure { fill: #fef2f2; stroke: #f87171; stroke-width: 2; filter: url(#shadow); }
+      .unknown { fill: #fff7ed; stroke: #f59e0b; stroke-width: 2; filter: url(#shadow); }
+      .dead { fill: #f8fafc; stroke: #64748b; stroke-width: 2; filter: url(#shadow); }
+      .blue-arrow { fill: none; stroke: #2563eb; stroke-width: 3; marker-end: url(#arrow-blue); }
+      .green-arrow { fill: none; stroke: #059669; stroke-width: 3; marker-end: url(#arrow-green); }
+      .red-arrow { fill: none; stroke: #dc2626; stroke-width: 3; marker-end: url(#arrow-red); }
+      .orange-arrow { fill: none; stroke: #d97706; stroke-width: 3; marker-end: url(#arrow-orange); }
+      .recovery-arrow { fill: none; stroke: #d97706; stroke-width: 3; stroke-dasharray: 9 7; marker-end: url(#arrow-orange); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="860" rx="24" fill="#f8fafc"/>
+  <text x="64" y="59" class="title">알림 상태 전이</text>
+  <text x="64" y="88" class="subtitle">모든 발송 결과는 PROCESSING에서 시작하며, DB 조건부 UPDATE가 중복 발송을 막습니다.</text>
+
+  <rect x="48" y="120" width="450" height="610" rx="20" fill="#eff6ff"/>
+  <rect x="522" y="120" width="340" height="610" rx="20" fill="#f5f3ff"/>
+  <rect x="886" y="120" width="666" height="610" rx="20" fill="#f8fafc" stroke="#e2e8f0"/>
+
+  <text x="76" y="158" class="stage">01 · 대기와 재시도</text>
+  <text x="550" y="158" class="stage">02 · 발송 권한 선점</text>
+  <text x="914" y="158" class="stage">03 · 외부 발송 결과</text>
+
+  <!-- Entry -->
+  <circle cx="92" cy="305" r="13" fill="#0f172a"/>
+  <path d="M 106 305 L 170 305" class="blue-arrow"/>
+  <text x="136" y="285" class="edge-label">요청 접수</text>
+
+  <!-- PENDING -->
+  <rect x="180" y="242" width="250" height="126" rx="18" class="pending"/>
+  <circle cx="202" cy="262" r="16" fill="#2563eb"/>
+  <text x="202" y="262" class="badge">1</text>
+  <text x="305" y="294" class="state">PENDING</text>
+  <text x="305" y="326" class="state-ko">접수 완료 · 발송 대기</text>
+  <text x="305" y="348" class="state-ko">Consumer가 아직 선점하지 않음</text>
+
+  <!-- RETRY_WAIT -->
+  <rect x="180" y="492" width="250" height="136" rx="18" class="retry"/>
+  <circle cx="202" cy="512" r="16" fill="#d97706"/>
+  <text x="202" y="512" class="badge">3</text>
+  <text x="305" y="546" class="state">RETRY_WAIT</text>
+  <text x="305" y="578" class="state-ko">재시도 시각까지 대기</text>
+  <text x="305" y="600" class="state-ko">nextRetryAt 이후 다시 선점</text>
+
+  <!-- PROCESSING -->
+  <rect x="566" y="322" width="252" height="148" rx="18" class="processing"/>
+  <circle cx="588" cy="342" r="16" fill="#7c3aed"/>
+  <text x="588" y="342" class="badge">2</text>
+  <text x="692" y="374" class="state">PROCESSING</text>
+  <text x="692" y="406" class="state-ko">한 Consumer가 발송 권한 선점</text>
+  <text x="692" y="430" class="state-ko">외부 API 호출과 결과 판정</text>
+  <text x="692" y="454" class="state-ko">processingStartedAt 기록</text>
+
+  <!-- SENT -->
+  <rect x="1024" y="184" width="310" height="102" rx="18" class="success"/>
+  <text x="1179" y="226" class="state">SENT</text>
+  <text x="1179" y="258" class="state-ko">2xx와 성공 응답 검증 완료</text>
+
+  <!-- FAILED -->
+  <rect x="1024" y="316" width="310" height="102" rx="18" class="failure"/>
+  <text x="1179" y="358" class="state">FAILED</text>
+  <text x="1179" y="390" class="state-ko">4xx · 응답 계약 위반 등 영구 실패</text>
+
+  <!-- DELIVERY_UNKNOWN -->
+  <rect x="1024" y="448" width="310" height="102" rx="18" class="unknown"/>
+  <text x="1179" y="490" class="state">DELIVERY_UNKNOWN</text>
+  <text x="1179" y="522" class="state-ko">read timeout · 실제 발송 여부 불명</text>
+
+  <!-- DEAD -->
+  <rect x="1024" y="580" width="310" height="102" rx="18" class="dead"/>
+  <text x="1179" y="622" class="state">DEAD</text>
+  <text x="1179" y="654" class="state-ko">자동 재시도 소진 · 운영자 확인</text>
+
+  <!-- PENDING / RETRY to PROCESSING -->
+  <path d="M 430 305 L 508 305 Q 538 305 538 335 L 538 370 Q 538 396 554 396" class="blue-arrow"/>
+  <text x="492" y="281" class="edge-label">조건부 선점</text>
+  <text x="492" y="301" class="edge-note">변경 행 1건일 때만 진행</text>
+
+  <path d="M 430 560 L 500 560 Q 538 560 538 522 L 538 438 Q 538 396 554 396" class="orange-arrow"/>
+  <text x="486" y="586" class="edge-label">재시도 시각 도달</text>
+
+  <!-- PROCESSING to terminal states -->
+  <path d="M 818 348 C 900 348 918 235 1012 235" class="green-arrow"/>
+  <text x="912" y="238" class="edge-label">발송 성공</text>
+
+  <path d="M 818 380 C 900 380 926 367 1012 367" class="red-arrow"/>
+  <text x="914" y="350" class="edge-label">영구 실패</text>
+
+  <path d="M 818 412 C 900 412 926 499 1012 499" class="orange-arrow"/>
+  <text x="910" y="474" class="edge-label">결과 불명</text>
+
+  <path d="M 818 444 C 900 444 900 631 1012 631" class="red-arrow"/>
+  <text x="912" y="604" class="edge-label">재시도 소진</text>
+
+  <!-- Retry loop -->
+  <path d="M 650 470 C 650 540 590 694 446 694 Q 305 694 305 640" class="recovery-arrow"/>
+  <text x="595" y="696" class="edge-label">재시도 가능 실패 또는 처리 제한시간 초과 복구</text>
+
+  <!-- Manual retry -->
+  <path d="M 1179 694 L 1179 714 Q 1179 750 1143 750 L 305 750 Q 250 750 250 696 L 250 640" class="recovery-arrow"/>
+  <rect x="625" y="731" width="286" height="38" rx="19" fill="#fff7ed" stroke="#fdba74"/>
+  <text x="768" y="755" class="edge-label">운영자 수동 재처리 · DEAD → PENDING</text>
+
+  <!-- Legend -->
+  <circle cx="484" cy="815" r="8" fill="#2563eb"/>
+  <text x="500" y="820" class="subtitle">대기·선점</text>
+  <circle cx="642" cy="815" r="8" fill="#059669"/>
+  <text x="658" y="820" class="subtitle">정상 완료</text>
+  <circle cx="804" cy="815" r="8" fill="#dc2626"/>
+  <text x="820" y="820" class="subtitle">자동 처리 종료</text>
+  <line x1="998" y1="815" x2="1050" y2="815" stroke="#d97706" stroke-width="3" stroke-dasharray="9 7"/>
+  <text x="1064" y="820" class="subtitle">재시도·복구 경로</text>
+</svg>

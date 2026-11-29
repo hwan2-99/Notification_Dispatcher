@@ -1,5 +1,6 @@
 package com.example.infra.kafka;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
@@ -40,9 +41,10 @@ class KafkaNotificationProducerTest {
         when(recordMetadata.partition()).thenReturn(1);
         when(recordMetadata.offset()).thenReturn(10L);
 
-        notificationProducer.send(event);
+        CompletableFuture<SendResult<String, NotificationEvent>> result = notificationProducer.send(event);
 
         verify(kafkaTemplate).send(KafkaConfig.NOTIFICATION_REQUESTED_TOPIC, event.requestId(), event);
+        assertThat(result).isCompletedWithValue(sendResult);
     }
 
     @Test

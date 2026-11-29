@@ -1,44 +1,408 @@
 # 알림 발송 시스템
 
-클라이언트의 알림 발송 요청을 저장하고 Kafka를 통해 비동기로 처리하는 알림 서비스입니다.
+클라이언트의 알림 요청을 **먼저 안전하게 접수**하고, Kafka와 Mock Send API를 통해 비동기로 발송한 뒤, 실패 원인과 최종 상태를 다시 확인할 수 있게 만든 알림 서비스입니다.
 
-1주차 목표인 알림 등록 API, Kafka Producer/Consumer, 멱등성 처리, Mock 발송, 상태 저장을 구현했습니다. 
+이 프로젝트에서 말하는 `202 Accepted`는 **알림 발송 완료**가 아니라 **DB에 알림과 Outbox가 함께 저장되어 처리 책임을 인수했다는 뜻**입니다. Kafka 발행, 외부 API 호출, 최종 발송 결과는 이후 단계에서 각각 추적합니다.
+
+## 핵심 문제와 해결 방향
+
+| 문제 | 선택 | 보장 범위 |
+|---|---|---|
+| 응답 유실 후 같은 요청이 다시 들어옴 | 클라이언트의 `requestId`를 멱등성 키로 사용 | 같은 내용이면 기존 결과 반환, 다른 내용이면 `409 Conflict` |
+| DB 저장은 성공했지만 Kafka 발행이 실패함 | 알림과 Transactional Outbox를 같은 트랜잭션에 저장 | 미발행 이벤트를 DB에 남기고 재발행 가능 |
+| Kafka가 같은 메시지를 다시 전달함 | DB 조건부 UPDATE로 발송 권한 선점 | `PENDING/RETRY_WAIT → PROCESSING`에 성공한 Consumer만 외부 API 호출 |
+| 외부 API가 실패하거나 느림 | 타임아웃, 실패 유형 분류, 재시도 간격과 횟수 저장 | 성공·재시도 대기·영구 실패·결과 불명 상태를 구분 |
+| 재시도를 모두 소진함 | `DEAD` 상태와 DLT, 조회·수동 재처리 API 제공 | 자동 처리 중단 후 원인 확인 및 운영자 재처리 가능 |
+| 처리 도중 프로세스가 종료됨 | 오래된 `PROCESSING` 복구 스케줄러 | 제한시간을 넘긴 작업을 `RETRY_WAIT`로 복구 |
+
+성능 테스트에서 확인한 병목과 개선 과정은 본문에서 결과만 요약하고, 상세 내용은 [알림 발송 API 성능 개선 과정](./docs/알림발송_API_성능개선과정.md)에 분리했습니다.
+
+## 목차
+
+- [요구사항 해석](#요구사항-해석)
+- [전체 처리 흐름](#전체-처리-흐름)
+- [알림 발송을 끝까지 추적하는 방법](#알림-발송을-끝까지-추적하는-방법)
+- [멱등성과 중복 발송 방지](#멱등성과-중복-발송-방지)
+- [실패 분류와 재시도](#실패-분류와-재시도)
+- [API](#api)
+- [실행 방법](#실행-방법)
+- [설정](#설정)
+- [테스트와 성능 검증](#테스트와-성능-검증)
+- [프로젝트 구조와 기술 스택](#프로젝트-구조와-기술-스택)
+- [설계 판단과 한계](#설계-판단과-한계)
+
+## 요구사항 해석
 
 ### 기능 요구사항
 
-- `POST /notifications`로 알림 발송 요청을 등록한다.
-- 등록한 알림은 Kafka 이벤트로 발행한다.
-- Consumer는 이벤트를 소비해 Mock 알림을 발송한다.
-- 발송 결과를 콘솔 로그로 확인할 수 있다.
-- 알림의 요청 시각, 발송 시각, 상태를 DB에 저장한다.
+- `POST /notifications`로 알림 발송 요청을 등록합니다.
+- 등록한 알림을 Kafka 이벤트로 발행합니다.
+- Consumer가 Mock Send API를 호출하고 결과를 DB에 기록합니다.
+- 알림의 요청 시각, 발송 시각, 재시도 횟수와 실패 원인을 조회할 수 있습니다.
+- 자동 재시도를 소진한 `DEAD` 알림을 조회하고 수동 재처리할 수 있습니다.
 
 ### 비기능 요구사항
 
-- 같은 요청이 반복되어도 알림 레코드가 중복 생성되지 않아야 한다.
-- 동시에 같은 요청이 들어와도 하나의 요청만 처리해야 한다.
-- DB 트랜잭션이 롤백된 이벤트는 Kafka로 발행하지 않아야 한다.
-- API 등록과 실제 발송을 분리해 발송 처리 속도가 API 응답을 지연시키지 않아야 한다.
+- 같은 요청이 반복되어도 알림과 Outbox가 중복 생성되지 않아야 합니다.
+- 동시 요청과 Kafka 중복 전달 상황에서도 외부 발송 권한은 하나의 처리자만 가져야 합니다.
+- DB 트랜잭션이 롤백된 요청은 Kafka로 발행되지 않아야 합니다.
+- DB 접수와 Kafka 발행 사이의 장애로 알림이 유실되지 않아야 합니다.
+- 외부 API 호출은 DB 선점 트랜잭션 밖에서 실행해 느린 네트워크가 DB 커넥션을 오래 점유하지 않게 합니다.
+- 재시도 가능한 실패와 불가능한 실패, 결과를 알 수 없는 실패를 구분합니다.
+- 실패한 요청은 `requestId`, 상태, 재시도 횟수, 마지막 오류로 추적할 수 있어야 합니다.
 
-### 1주차 구현 체크리스트
+### 외부 API에 대한 가정
 
-- [x] 알림 등록 API (`POST /notifications`)
-- [x] Kafka Producer
-- [x] Kafka Consumer
-- [x] Redis와 DB를 이용한 멱등성 처리
-- [x] Mock send 콘솔 로그
-- [x] H2 알림 상태 저장
+- Mock Send API의 `2xx`와 응답 본문 `result=SUCCESS`, 동일한 `requestId`를 확인한 시점을 발송 성공으로 간주합니다.
+- 외부 API는 별도의 결과 조회 API나 Webhook을 제공하지 않는다고 가정합니다.
+- 연결 실패는 외부 서버가 요청을 받지 못한 것으로 보고 재시도합니다.
+- read timeout은 외부 서버가 요청을 처리했는지 알 수 없으므로 자동 재시도하지 않고 `DELIVERY_UNKNOWN`으로 남깁니다. 중복 발송보다 운영자 확인을 우선한 선택입니다.
 
-## 2. 기술 스택
+## 전체 처리 흐름
 
-| 구분 | 기술 |
+![알림 발송 시스템 전체 처리 흐름](./docs/images/notification-delivery-flow.svg)
+
+### 1. 요청 접수
+
+1. Redis `SET NX`로 같은 `requestId`의 동시 등록을 잠시 직렬화합니다.
+2. DB에 같은 `requestId`가 있는지 확인합니다.
+3. 기존 요청과 내용이 같으면 기존 접수 결과를 반환합니다.
+4. 내용이 다르면 멱등성 키 오사용으로 보고 `409 Conflict`를 반환합니다.
+5. 새 요청이면 `notifications`와 `notification_outbox`를 하나의 DB 트랜잭션에 저장합니다.
+6. 트랜잭션이 커밋되면 클라이언트에 `202 Accepted`를 반환합니다.
+
+### 2. Kafka 발행
+
+1. Outbox Dispatcher가 `PENDING` 또는 재시도 시각이 지난 `RETRY_WAIT` 이벤트를 조회합니다.
+2. 조건부 벌크 UPDATE로 이번 작업이 발행할 이벤트를 `PROCESSING`으로 선점합니다.
+3. Kafka에는 payload를 크게 만들지 않고 `requestId`만 포함한 Thin Event를 발행합니다.
+4. 성공한 이벤트는 `PUBLISHED`, 실패한 이벤트는 `RETRY_WAIT` 또는 `DEAD`로 기록합니다.
+5. 처리 도중 프로세스가 종료된 Outbox는 `processing-timeout`이 지난 뒤 다시 선점할 수 있습니다.
+
+### 3. 외부 발송
+
+1. Consumer가 이벤트의 `requestId`로 알림을 조건부 선점합니다.
+2. 선점 트랜잭션을 종료한 뒤 Mock Send API를 호출합니다.
+3. 외부 응답을 성공, 재시도 가능, 영구 실패, 결과 불명으로 분류합니다.
+4. 분류 결과를 별도 트랜잭션으로 DB에 반영합니다.
+5. 재시도가 필요하면 Kafka Retry Topic을 사용하거나, `Retry-After` 스케줄러가 Outbox를 다시 발행 대기 상태로 전환합니다.
+
+## 알림 발송을 끝까지 추적하는 방법
+
+### 알림 상태
+
+![알림 상태 전이](./docs/images/notification-state-transitions.svg)
+
+| 상태 | 의미 | 자동 처리 여부 |
+|---|---|---|
+| `PENDING` | 접수됐고 아직 발송을 선점하지 않음 | 처리 대상 |
+| `PROCESSING` | 한 Consumer가 발송 권한을 선점함 | 처리 중 |
+| `RETRY_WAIT` | 재시도 가능하며 `nextRetryAt`까지 대기 | 만기 후 자동 재시도 |
+| `SENT` | 외부 API 성공 응답과 응답 본문을 검증함 | 종료 |
+| `FAILED` | 반복해도 해결되기 어려운 영구 실패 | 종료 |
+| `DELIVERY_UNKNOWN` | timeout 등으로 실제 발송 여부를 알 수 없음 | 운영자 확인 |
+| `DEAD` | 설정한 자동 재시도를 모두 소진함 | 조회 후 수동 재처리 가능 |
+
+알림 조회 응답에는 `retryCount`, `lastError`, `lastAttemptAt`, `nextRetryAt`, `processingStartedAt`을 포함해 현재 상태뿐 아니라 실패와 복구 과정도 확인할 수 있게 했습니다.
+
+### Outbox 상태
+
+Outbox는 알림 발송 상태와 별도로 Kafka 발행 책임을 추적합니다.
+
+```text
+PENDING → PROCESSING → PUBLISHED
+               └────→ RETRY_WAIT → PROCESSING
+               └────→ DEAD
+
+PUBLISHED 또는 DEAD → PENDING  # 알림 재발행 요청
+```
+
+`notifications.status=SENT`는 외부 발송 결과이고, `notification_outbox.status=PUBLISHED`는 Kafka가 이벤트를 확인했다는 뜻입니다. 두 상태를 같은 성공으로 취급하지 않습니다.
+
+## 멱등성과 중복 발송 방지
+
+### 등록 요청: Redis 잠금 + DB UNIQUE
+
+```text
+1차 방어: Redis SET NX, key=notification:register:{requestId}, TTL=5분
+2차 방어: notifications.request_id UNIQUE
+3차 판단: 기존 payload와 재요청 payload 비교
+```
+
+Redis 키는 영구적인 처리 완료 기록이 아니라 **동시에 실행 중인 같은 요청을 막는 잠금**입니다. 처리가 끝나면 성공 여부와 관계없이 삭제하며, TTL은 애플리케이션 비정상 종료로 키 삭제가 누락될 때를 위한 안전장치입니다.
+
+| 재요청 상황 | 응답 |
 |---|---|
-| Language | Java 21 |
-| Framework | Spring Boot 4.1.2 |
-| Database | H2, MySQL 8.4 |
-| Persistence | Spring Data JPA |
-| Message Queue | Apache Kafka 4.1 |
+| 같은 `requestId`, 같은 요청 내용 | 새 레코드와 이벤트를 만들지 않고 기존 결과 반환 |
+| 같은 `requestId`, 다른 요청 내용 | `409 IDEMPOTENCY_KEY_CONFLICT` |
+| 첫 요청이 아직 처리 중 | `409 DUPLICATE_NOTIFICATION` |
+| Redis 키가 만료됐지만 DB 기록이 존재 | DB 기록을 기준으로 동일성 판단 |
 
-## 3. 아키텍처
+서버가 생성하는 알림 ID는 재요청마다 달라질 수 있고, payload 해시는 의도적인 동일 내용 재발송까지 막을 수 있습니다. 재시도에서도 클라이언트가 같은 값을 유지할 수 있는 `requestId`를 멱등성 키로 선택했습니다.
+
+### Kafka 중복 전달: DB 조건부 선점
+
+Kafka의 at-least-once 전달에서는 같은 메시지가 다시 소비될 수 있습니다. 발송 전 다음 의미의 조건부 UPDATE를 실행하고, 변경 행 수가 1인 Consumer만 Mock Send API를 호출합니다.
+
+```sql
+UPDATE notifications
+SET status = 'PROCESSING',
+    processing_started_at = :now,
+    processing_attempt_id = :attemptId
+WHERE request_id = :requestId
+  AND (
+    status = 'PENDING'
+    OR (status = 'RETRY_WAIT' AND next_retry_at <= :now)
+  );
+```
+
+Redis TTL이나 Consumer 메모리에 의존하지 않고 DB의 영속 상태를 최종 판단 기준으로 사용하므로, 시간이 지난 뒤 메시지가 재전달돼도 이미 완료된 `SENT` 알림은 다시 발송되지 않습니다.
+
+선점할 때마다 UUID 기반 `processingAttemptId`를 새로 발급합니다. 외부 API 호출이 끝난 뒤에도 `requestId`, `PROCESSING`, `processingAttemptId`가 모두 일치할 때만 성공·실패 결과를 반영합니다. 복구된 작업 A를 다른 Consumer B가 다시 선점한 경우 A의 늦은 결과는 B의 상태를 변경하지 않고 폐기됩니다.
+
+## 실패 분류와 재시도
+
+### 외부 API 응답 분류
+
+| 응답·예외 | 판단 | 상태 및 처리 |
+|---|---|---|
+| `2xx` + 유효한 성공 본문 | 발송 성공 | `SENT` |
+| `429` + 유효한 `Retry-After` | 제공자가 재시도 시점 지정 | `RETRY_WAIT`, 지정 시각 이후 스케줄러 재발행 |
+| `500`, `502` | 일시적인 서버·Gateway 장애 가능성 | `RETRY_WAIT`, Kafka Retry Topic 사용 |
+| `503` + 유효한 `Retry-After` | 서버가 복구 예상 시점 지정 | `RETRY_WAIT`, 지정 시각 이후 Outbox 재발행 |
+| `503` without `Retry-After` | 일시적인 서비스 불가 | `RETRY_WAIT`, Kafka Retry Topic 사용 |
+| `504` | 실제 서버에서 처리된 뒤 응답만 늦었을 가능성 | `DELIVERY_UNKNOWN`, 자동 재시도하지 않음 |
+| 그 외 `5xx` | 기능 미지원 또는 서버 구성 문제 가능성 | `FAILED` |
+| 연결 거부·DNS·connect timeout | 요청이 외부 서버에 도달하지 못한 것으로 판단 | `RETRY_WAIT` |
+| read timeout | 외부 처리 여부를 확정할 수 없음 | `DELIVERY_UNKNOWN`, 자동 재시도하지 않음 |
+| 그 외 `4xx` | 요청을 반복해도 해결되지 않을 가능성이 큼 | `FAILED` |
+| 응답 본문 불일치·파싱 실패 | 연동 계약 위반 | `FAILED` |
+
+기본 발송 재시도 횟수는 3회이며 간격은 `1초 → 5초 → 15초`입니다. 재시도를 소진하면 DB 상태를 `DEAD`로 남기고 Kafka DLT에서도 `requestId`를 기록합니다.
+
+### 두 종류의 재시도 경로
+
+- `500`, `502`, `Retry-After`가 없는 `503`과 연결 실패는 `@RetryableTopic`을 통해 Retry Topic에서 다시 소비합니다.
+- `429` 또는 `503`의 `Retry-After`는 제공자가 지정한 시각을 DB의 `nextRetryAt`에 저장합니다. 스케줄러가 만기된 알림과 기존 Outbox를 같은 트랜잭션에서 `PENDING`으로 전환합니다. 이후 Dispatcher가 Kafka 발행 결과를 추적하며 실패 시 다시 시도합니다.
+
+두 경로 모두 다음 발송 전에 동일한 DB 조건부 선점을 통과해야 합니다.
+
+현재 Mock API 계약에는 세부 오류 코드가 없으므로 HTTP 상태를 명시적으로 허용하는 방식으로 재시도 범위를 제한했습니다. 실제 제공자가 안정적인 오류 코드를 제공한다면 상태 코드보다 `일시 장애`, `영구 오류`, `처리 결과 불명`을 나타내는 제공자 오류 코드를 우선하는 것이 더 정확합니다.
+
+### 멈춘 작업 복구
+
+Consumer가 `PROCESSING`을 저장한 뒤 프로세스가 종료되면 해당 알림이 영원히 처리 중으로 남을 수 있습니다. 복구 스케줄러는 기본 30초 이상 지난 `PROCESSING`을 `RETRY_WAIT`로 바꾸고, 재처리 이벤트를 발행합니다.
+
+복구할 때는 기존 `processingAttemptId`를 제거하고, 재선점 시 새로운 ID를 저장합니다. 이 식별자는 오래된 결과가 현재 처리 상태를 덮는 것을 방지하지만 이미 실행된 외부 API 호출을 취소하지는 못합니다.
+
+외부 API 성공 직후 애플리케이션이 종료되면 DB에는 성공이 반영되지 않을 수 있습니다. 이 경우 외부 API가 `requestId` 기반 멱등성을 지원해야 완전한 중복 방지가 가능합니다. 현재 Mock API 계약에는 그 보장이 명시되어 있지 않아 프로젝트가 단독으로 exactly-once 발송을 보장한다고 주장하지 않습니다.
+
+현재는 알림 누락의 영향을 중복 발송보다 크게 보아, 처리 제한시간을 초과한 `PROCESSING` 알림을 `RETRY_WAIT`으로 전환해 자동 재발송합니다. 따라서 외부 API 성공 후 DB 반영 전에 프로세스가 종료되면 중복 발송이 발생할 수 있습니다. 실제 운영에서는 알림 유형별로 중복과 누락의 영향을 협의해 정책을 결정하고, 중복 영향이 큰 알림은 `DELIVERY_UNKNOWN`으로 전환해 자동 재발송을 보류합니다. 장기적으로는 외부 API의 `requestId` 기반 멱등성 또는 발송 결과 조회 기능을 통해 이 불확실성을 해소하려 했습니다.
+
+## API
+
+### 알림 등록
+
+```http
+POST /notifications
+Content-Type: application/json
+```
+
+```json
+{
+  "requestId": "order-1001-payment-completed",
+  "recipient": "user@example.com",
+  "channel": "EMAIL",
+  "title": "결제 완료",
+  "content": "주문 결제가 완료되었습니다."
+}
+```
+
+| 필드 | 필수 | 제약 |
+|---|---:|---|
+| `requestId` | O | 최대 100자 |
+| `recipient` | O | 최대 255자 |
+| `channel` | O | `EMAIL`, `SMS`, `PUSH` |
+| `title` | X | 최대 200자 |
+| `content` | O | 최대 2,000자 |
+
+성공 시 `202 Accepted`를 반환합니다.
+
+```json
+{
+  "success": true,
+  "message": "알림 발송 요청이 등록되었습니다.",
+  "data": {
+    "id": 1,
+    "requestId": "order-1001-payment-completed",
+    "recipient": "user@example.com",
+    "channel": "EMAIL",
+    "title": "결제 완료",
+    "content": "주문 결제가 완료되었습니다.",
+    "status": "PENDING",
+    "requestedAt": "2026-11-19T10:00:00",
+    "sentAt": null,
+    "retryCount": 0,
+    "lastError": null,
+    "lastAttemptAt": null,
+    "nextRetryAt": null,
+    "processingStartedAt": null
+  }
+}
+```
+
+### requestId로 상태 조회
+
+```http
+GET /notifications/requests/{requestId}
+```
+
+등록 응답을 받지 못했거나 발송 진행 상태를 확인할 때 사용합니다.
+
+### DEAD 알림 조회
+
+```http
+GET /notifications?status=DEAD&page=0&size=20
+```
+
+- 현재는 `DEAD` 상태 조회만 지원합니다.
+- `page`는 0 이상, `size`는 1~100입니다.
+- 응답에는 `content`, `page`, `size`, `totalElements`, `totalPages`가 포함됩니다.
+
+### DEAD 알림 수동 재처리
+
+```http
+POST /notifications/requests/{requestId}/retry
+```
+
+알림의 `DEAD → PENDING` 전환과 기존 Outbox의 재발행 준비를 같은 트랜잭션에서 처리합니다. Outbox 준비에 실패하면 알림 상태 변경도 롤백합니다. 존재하지 않는 요청은 `404`, `DEAD`가 아닌 요청은 `409`를 반환합니다.
+
+### 주요 오류 코드
+
+| HTTP | 코드 | 의미 |
+|---:|---|---|
+| 400 | `COMMON_001` | 요청 형식 또는 검증 오류 |
+| 404 | `NOTIFICATION_001` | 알림을 찾을 수 없음 |
+| 409 | `NOTIFICATION_002` | 같은 요청이 현재 처리 중 |
+| 409 | `NOTIFICATION_003` | 같은 requestId에 다른 요청 내용 사용 |
+| 409 | `NOTIFICATION_004` | DEAD 상태가 아닌 알림의 수동 재처리 요청 |
+| 500 | `COMMON_002` | 처리되지 않은 서버 오류 |
+
+## 실행 방법
+
+### 요구 환경
+
+- Java 21
+- Docker 및 Docker Compose
+- Node.js 20 이상: 저장소에 포함된 Mock Send API 실행 시 사용
+
+### 1. 인프라 실행
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+MySQL `3306`, Kafka `9092`, Redis `6379`를 실행합니다.
+
+### 2. Mock Send API 실행
+
+```bash
+node performance/mock-server/server.mjs
+```
+
+기본 포트는 `8081`입니다. 지연과 실패를 주입할 수도 있습니다.
+
+```bash
+MOCK_DELAY_MS=300 MOCK_FAIL_FIRST=2 MOCK_FAILURE_STATUS=500 \
+  node performance/mock-server/server.mjs
+```
+
+### 3. 애플리케이션 실행
+
+MySQL 프로필 실행을 권장합니다.
+
+```bash
+SPRING_PROFILES_ACTIVE=mysql ./gradlew :api:bootRun
+```
+
+별도 설정 없이 실행하면 H2 인메모리 DB를 사용하는 `local` 프로필이 활성화됩니다. Kafka와 Redis, Mock Send API는 두 프로필 모두 필요합니다.
+
+```bash
+./gradlew :api:bootRun
+```
+
+### 4. 동작 확인
+
+```bash
+curl -i -X POST http://localhost:8080/notifications \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "requestId":"order-1001-payment-completed",
+    "recipient":"user@example.com",
+    "channel":"EMAIL",
+    "title":"결제 완료",
+    "content":"주문 결제가 완료되었습니다."
+  }'
+```
+
+```bash
+curl http://localhost:8080/notifications/requests/order-1001-payment-completed
+```
+
+## 설정
+
+주요 설정은 환경변수로 재정의할 수 있습니다.
+
+| 환경변수 | 기본값 | 설명 |
+|---|---:|---|
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka broker |
+| `KAFKA_CONSUMER_GROUP` | `notification-service` | Consumer group |
+| `KAFKA_CONSUMER_CONCURRENCY` | `3` | Consumer 동시성, 기본 파티션 수와 동일 |
+| `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Redis 연결 |
+| `MOCK_SEND_BASE_URL` | `http://localhost:8081` | Mock Send API 주소 |
+| `MOCK_SEND_CONNECT_TIMEOUT` | `2s` | 연결 제한시간 |
+| `MOCK_SEND_READ_TIMEOUT` | `5s` | 응답 대기 제한시간 |
+| `NOTIFICATION_RETRY_MAX_COUNT` | `3` | 외부 발송 최대 재시도 횟수 |
+| `NOTIFICATION_RETRY_DELAYS` | `1s,5s,15s` | 재시도 간격 |
+| `NOTIFICATION_OUTBOX_FIXED_DELAY` | `100ms` | Outbox 폴링 간격 |
+| `NOTIFICATION_OUTBOX_BATCH_SIZE` | `500` | 한 번에 처리할 Outbox 수 |
+| `NOTIFICATION_OUTBOX_MAX_ATTEMPTS` | `10` | Kafka 발행 최대 시도 횟수 |
+| `NOTIFICATION_PROCESSING_TIMEOUT` | `30s` | 멈춘 발송 작업 복구 기준 |
+| `NOTIFICATION_WORKER_ENABLED` | `true` | Consumer와 백그라운드 Worker 활성화 |
+| `MYSQL_POOL_MAX_SIZE` | `30` | MySQL Hikari 최대 풀 크기 |
+
+## 테스트와 성능 검증
+
+### 자동화 테스트
+
+```bash
+./gradlew test
+```
+
+도메인 상태 전이, 재시도 정책, 멱등성 AOP, HTTP 응답 분류, Kafka Producer/Consumer, Outbox 트랜잭션과 저장소, 복구 스케줄러, API 예외 응답을 단위·통합 테스트로 검증합니다.
+
+### k6 시나리오
+
+```bash
+# 고유 requestId 등록 처리량
+RATE=200 DURATION=30s PRE_ALLOCATED_VUS=20 MAX_VUS=100 \
+  ./performance/k6/run.sh unique-registration
+
+# 같은 requestId 동시 요청의 멱등성
+VUS=50 ITERATIONS_PER_VU=1 \
+  ./performance/k6/run.sh idempotency
+
+# 등록부터 SENT까지 종단 처리
+VUS=10 ITERATIONS=100 MAX_WAIT_SECONDS=30 \
+  ./performance/k6/run.sh delivery
+```
+
+현재 등록 성능 테스트의 성공 기준은 실패율 1% 미만, p95 500ms 미만, dropped iteration 0건입니다. 200 RPS, 30초 후속 측정에서 6,000건을 드롭 없이 처리했고 p95는 초기 측정의 `64.9ms`에서 `22.5ms`로 감소했습니다. 리포트에 Git commit과 자원 사용량이 포함되지 않아 이 차이를 특정 변경 하나의 효과로 단정하지는 않습니다.
+
+측정 범위, 병목 가설, 코드 변경, 1,000 RPS 한계 실험과 해석은 [알림 발송 API 성능 개선 과정](./docs/알림발송_API_성능개선과정.md)을 참고해 주세요.
+
+## 프로젝트 구조와 기술 스택
 
 ### 모듈 구조
 
@@ -46,162 +410,73 @@
 notification-service
 ├── modules
 │   ├── api
-│   │   ├── notification      # Controller, API DTO
-│   │   └── global            # 공통 응답, 예외 처리
+│   │   ├── notification       # REST Controller, API DTO
+│   │   └── global             # 공통 응답과 예외 처리
 │   ├── core
-│   │   ├── application       # 유스케이스와 서비스
-│   │   ├── port              # 입력/출력 Port
-│   │   ├── entity            # 도메인 객체
-│   │   └── event             # 알림 이벤트
+│   │   ├── application        # 유스케이스와 서비스
+│   │   ├── port               # 입력/출력 Port
+│   │   ├── entity             # 알림 도메인과 상태 전이
+│   │   └── outbox             # Outbox 도메인
 │   └── infra
-│       ├── persistence       # JPA Entity, Repository Adapter
-│       ├── kafka             # Producer, Consumer
-│       ├── redis             # 멱등성 AOP
-│       └── notification      # Mock Sender
+│       ├── persistence        # JPA Entity, Repository Adapter
+│       ├── kafka              # Producer, Consumer, Retry Topic
+│       ├── redis              # 등록 멱등성 AOP
+│       ├── notification       # Mock Send API Adapter와 복구 Scheduler
+│       └── outbox             # Outbox Dispatcher
+├── performance
+│   ├── k6                     # 등록·멱등성·종단 발송 시나리오와 결과
+│   └── mock-server            # 실패와 지연을 주입할 수 있는 로컬 Mock API
 ├── compose.yml
 ├── build.gradle
 └── settings.gradle
 ```
 
-- `core`는 `api`, `infra`를 참조하지 않습니다.
-- `api`는 core의 입력 Port를 통해 알림을 등록합니다.
-- `infra`는 core의 출력 Port를 JPA, Kafka, Redis로 구현합니다.
-- 실행 모듈인 `api`가 런타임에 `infra`를 조립합니다.
+`core`는 JPA, Kafka, Redis, HTTP 클라이언트 타입을 직접 참조하지 않습니다. `api`는 입력 Port를 통해 유스케이스를 호출하고, `infra`는 출력 Port를 JPA·Kafka·Redis·HTTP로 구현합니다. 메시지 브로커나 외부 API가 바뀌어도 핵심 정책의 수정 범위를 줄이기 위한 Port/Adapter 구조입니다.
 
-core에는 Spring의 서비스와 트랜잭션 추상화만 남아 있으며 JPA, Kafka, Redis 타입은 포함하지 않았습니다.
+### 기술 스택
 
-## 4. 구현 내용
+| 구분 | 기술 |
+|---|---|
+| Language | Java 21 |
+| Framework | Spring Boot 4.1.2 |
+| Database | MySQL 8.4, H2 |
+| Persistence | Spring Data JPA |
+| Message Queue | Apache Kafka 4.1 |
+| Cache/Lock | Redis 7 |
+| HTTP Client | Spring `RestClient`, JDK HttpClient |
+| Test | JUnit 5, AssertJ, Mockito, Spring Test |
+| Load Test | k6 |
 
-### 알림 등록 API
+## 설계 판단과 한계
 
-요청 DTO는 필수값과 길이를 검증한 뒤 core의 `RegisterNotificationCommand`로 변환합니다. 알림은 최초 등록 시 `PENDING` 상태로 생성됩니다.
+### Transactional Outbox를 선택한 이유
 
-```text
-POST /notifications
-```
+DB 커밋 후 Kafka를 직접 호출하는 방식은 DB에는 알림이 있지만 이벤트는 없는 상태를 자동 복구하기 어렵습니다. 분산 트랜잭션으로 DB와 Kafka를 한 번에 묶는 대신, 같은 로컬 트랜잭션에 Outbox를 저장하고 별도 Dispatcher가 발행하는 방식을 선택했습니다.
 
-| 필드 | 필수 | 제약 |
-|---|---:|---|
-| `requestId` | O | 최대 100자, 클라이언트가 생성한 고유 요청 ID |
-| `recipient` | O | 최대 255자 |
-| `channel` | O | `EMAIL`, `SMS`, `PUSH` |
-| `title` | X | 최대 200자 |
-| `content` | O | 최대 2,000자 |
+이 방식은 **이벤트 유실 가능성을 줄이지만 중복 발행 가능성은 남습니다.** Kafka 발행 성공 후 `PUBLISHED` 저장 전에 프로세스가 종료될 수 있기 때문입니다. Consumer의 DB 조건부 선점이 이 중복을 방어합니다.
 
-### Kafka Producer와 Consumer
+### Thin Event를 선택한 이유
 
-- 토픽: `notification.requested.v1`
-- 파티션: 3개
-- Kafka Key: `requestId`
-- 이벤트 본문에는 `requestId`만 전달하고, Consumer가 DB에서 발송 정보를 조회하는 Thin Event 방식을 사용합니다.
-- Producer는 DB 트랜잭션이 커밋된 후 이벤트를 발행합니다.
-- Consumer는 `requestId`로 알림을 조회하고 Mock 발송을 수행합니다.
-- Consumer는 `PENDING → PROCESSING` 조건부 UPDATE에 성공한 경우에만 발송합니다.
-- 이미 다른 Consumer가 선점했거나 `SENT`인 알림은 다시 발송하지 않습니다.
+Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에서 읽습니다. 이벤트 스키마와 개인정보 노출을 줄이고 재처리 시 동일한 DB 상태를 기준으로 판단할 수 있습니다. 대신 매 소비마다 DB 조회가 필요하므로 Kafka만으로 처리하는 구조보다 DB 부하가 커질 수 있습니다.
 
-#### DB 저장과 Kafka 발행의 원자성 한계
+### 외부 호출과 트랜잭션을 분리한 이유
 
-알림 정보는 DB 트랜잭션이 커밋된 이후 Kafka에 비동기로 발행합니다. 따라서 DB에는 알림이 `PENDING`으로 저장됐지만 Kafka 발행이 실패해 Consumer가 이벤트를 받지 못하는 상태가 발생할 수 있습니다.
-현재는 `KafkaTemplate.send()`의 비동기 결과를 확인하고, 발행에 실패한 `requestId`와 토픽, 예외 정보를 로그로 남겨 누락된 요청을 추적할 수 있도록 했습니다. 발행 성공 시에도 `requestId`, 파티션, 오프셋을 기록합니다. 다만 로그 기록만으로 자동 복구되지는 않기 때문에 추적한 로그를 이용해 복구하는 로직을 추가할 예정입니다.
-Mock 발송 로그는 다음 형식으로 출력됩니다.
+발송 권한 선점, 외부 HTTP 호출, 결과 저장을 각각 분리했습니다. 외부 API가 느릴 때 DB 트랜잭션과 커넥션을 오래 점유하지 않기 위해서입니다. 그 대가로 선점 후 프로세스가 종료되는 중간 상태가 생길 수 있어 `processingStartedAt`과 복구 스케줄러가 필요합니다.
 
-```text
-[MOCK NOTIFICATION SENT] requestId=order-1001-payment-completed, recipient=user@example.com, channel=EMAIL, content=주문 결제가 완료되었습니다.
-```
+### 현재 보장하지 않는 것
 
-### 알림 상태 전이
+- 외부 시스템까지 포함한 exactly-once 발송은 보장하지 않습니다.
+- `DELIVERY_UNKNOWN`을 자동 판정할 외부 결과 조회 API나 Webhook은 구현하지 않았습니다.
+- `DEAD` 발생 시 담당자에게 보내는 운영 알림과 관리 UI는 구현하지 않았습니다.
+- Circuit Breaker와 외부 API 처리량에 맞춘 Rate Limiter는 적용하지 않았습니다.
+- 성능 결과는 로컬 단일 환경의 단기 테스트이며 장시간 soak test와 CPU·GC·Kafka lag 관측은 추가로 필요합니다.
+- `requestId`당 하나의 Outbox 행을 재사용하므로 재발행할 때 이전 발행 시도 횟수와 완료 시각이 초기화됩니다. 발행 이력을 감사 목적으로 보존하려면 발행 시도별 Outbox 행 또는 별도 이력 테이블이 필요합니다.
 
-현재 다음 상태 전이를 지원합니다.
+### 실제 운영 환경이라면 추가할 것
 
-```text
-PENDING ── 원자적 선점 ──> PROCESSING ── 발송 성공 ──> SENT
-```
-
-- 등록 시 `requestedAt`을 저장합니다.
-- DB 조건부 UPDATE에 성공한 Consumer만 `PROCESSING` 상태를 선점합니다.
-- 발송 성공 시 `sentAt`을 저장합니다.
-- 이미 `SENT`이면 `markAsSent()`가 상태와 시각을 변경하지 않습니다.
-- `PROCESSING` 상태가 아니면 `SENT`로 전이할 수 없습니다.
-- 선점과 Mock 발송은 같은 트랜잭션에서 처리하므로 발송 도중 예외가 발생하면 상태가 `PENDING`으로 롤백됩니다.
-
-### 멱등성 처리
-
-멱등성은 Redis와 DB의 두 단계로 처리합니다.
-
-```text
-1차: Redis SET NX + TTL
-2차: notifications.request_id UNIQUE
-```
-
-#### Redis
-
-- 키: `notification:register:{requestId}`
-- TTL: 5분
-- 최초 요청만 core 서비스로 전달합니다.
-- 중복 키가 존재하면 `409 Conflict`를 반환합니다.
-- 서비스 실행에 실패하면 Redis 키를 삭제해 재시도를 허용합니다.
-
-#### DB
-
-- `request_id`에 UNIQUE 제약조건을 적용했습니다.
-- `existsByRequestId()`는 빠른 사전 검증 용도입니다.
-- 동시에 요청이 들어오는 경쟁 상황은 DB UNIQUE 제약조건이 최종 방어합니다.
-- `DataIntegrityViolationException`은 `DUPLICATE_NOTIFICATION` 비즈니스 오류로 변환합니다.
-
-#### 기존 중복 응답 방식의 한계와 개선
-
-초기 구현은 Redis 키가 존재하는 모든 재요청을 `409 Conflict`로 차단했습니다. 이 방식은 중복 저장을 막을 수 있지만, 최초 요청이 DB에 정상 접수된 뒤 응답 전달 과정에서 네트워크가 끊기면 클라이언트가 기존 알림의 ID와 상태를 확인할 수 없다는 한계가 있습니다. 또한 같은 `requestId`에 동일한 내용이 들어온 경우와 다른 내용이 들어온 경우를 구분하지 못했습니다.
-
-이 한계를 보완하기 위해 Redis 키는 등록 처리 중인 동일 요청의 동시 실행을 막는 잠금으로 사용하는 방식으로 변경하고, 처리가 끝나면 성공 여부와 관계없이 삭제하도록 변경했습니다. 잠금이 해제된 이후의 재요청은 DB에 저장된 알림과 요청 내용을 비교해 다음과 같이 처리합니다.
-
-- 동일한 `requestId`와 동일한 요청 내용이면 새 알림과 이벤트를 생성하지 않고 기존 접수 결과를 반환합니다.
-- 동일한 `requestId`에 다른 요청 내용이 들어오면 멱등키가 잘못 재사용된 것으로 판단해 `409 Conflict`를 반환합니다.
-- 최초 접수 결과와 현재 상태는 `GET /notifications/requests/{requestId}`로 조회할 수 있습니다.
-- Redis TTL 5분은 애플리케이션이 비정상 종료되어 잠금 키를 삭제하지 못한 경우를 위한 만료 시간입니다.
-
-#### Consumer 발송 선점
-
-Kafka의 중복 전달과 동시 소비에 대비해 발송 전에 DB 상태를 원자적으로 선점합니다.
-
-```sql
-UPDATE notifications
-SET status = 'PROCESSING'
-WHERE request_id = ?
-  AND status = 'PENDING';
-```
-
-- 변경된 행이 `1`이면 해당 Consumer가 발송 권한을 얻습니다.
-- 변경된 행이 `0`이면 다른 Consumer가 처리 중이거나 이미 완료한 알림이므로 정상 종료합니다.
-- 조회 후 상태 변경이 아니라 조건부 UPDATE 한 번으로 경쟁 조건을 방지합니다.
-
-## 5. 주요 설계 의사결정
-
-### requestId를 멱등성 키로 선택
-
-- 서버가 생성하는 `notificationId`는 클라이언트 재시도마다 새로 만들어져 같은 요청을 판별할 수 없습니다.
-- 내용 해시는 동일한 내용을 의도적으로 재발송하는 경우까지 중복으로 판단할 수 있습니다.
-- 클라이언트가 생성한 `requestId`는 재시도에서도 같은 값을 유지할 수 있어 요청의 의도가 가장 명확합니다.
-- 대신 클라이언트가 고유한 값을 제공해야 하므로 필수값으로 검증하고 누락 시 `400`을 반환합니다.
-
-### Redis만 사용하지 않고 DB UNIQUE를 함께 사용
-
-- Redis는 DB 접근 전에 중복 요청을 빠르게 차단할 수 있습니다.
-- Redis 키 만료나 장애만으로는 영구적인 중복 방지를 보장할 수 없습니다.
-- DB UNIQUE를 최종 기준으로 두어 Redis TTL 이후에도 같은 `requestId`가 저장되지 않게 했습니다.
-
-### 단일 모듈 대신 모듈러 모놀리스 선택
-
-- Producer와 Consumer를 바로 별도 서비스로 분리하면 배포와 운영 복잡도가 먼저 증가합니다.
-- 추후 처리량과 장애 격리가 필요하면 Consumer를 별도 실행 모듈로 분리할 수 있습니다.
-
-### Consumer 선점과 트랜잭션 범위
-
-- `PENDING → PROCESSING` 선점과 Mock 발송, `SENT` 저장을 하나의 트랜잭션에서 처리합니다.
-- 발송 실패 시 선점 상태도 롤백되므로 다시 처리할 수 있습니다.
-- 현재 Mock 발송은 처리 시간이 짧아 이 방식을 선택했습니다.
-- 실제 외부 API가 느리다면 긴 DB 트랜잭션을 피하기 위해 별도 선점 트랜잭션과 만료 복구 정책이 필요합니다.
-- 외부 발송 성공 후 DB 커밋이 실패하는 문제는 외부 API에도 `requestId`를 멱등성 키로 전달해 보완해야 합니다.
-
-## 6. 셀프 리뷰
-
-이번 구현에서는 API를 빠르게 만드는 것보다 중복 요청과 트랜잭션 경계를 먼저 명확히 하는 데 집중했습니다. Redis는 등록 중복을 빠르게 차단하고 DB UNIQUE는 최종 데이터 정합성을 보장하도록 역할을 나눴습니다. Consumer에서는 `PENDING → PROCESSING` 조건부 UPDATE로 발송 권한을 선점해 동시 중복 발송을 방지했습니다. 또한 Kafka를 사용한다는 이유만으로 결합도가 자동으로 낮아지는 것은 아니라고 판단해, core가 JPA·Kafka·Redis를 직접 알지 않도록 멀티모듈과 Port/Adapter 구조를 적용했습니다.
+- 외부 API의 `requestId` 멱등성 계약 또는 발송 결과 조회 API
+- Prometheus/Grafana 기반 API p95·p99, Hikari pool, Kafka lag, 재시도·DEAD 지표
+- Circuit Breaker, Rate Limiter, jitter가 포함된 backoff
+- 개인정보 마스킹과 보관·파기 정책
+- Outbox 정리 정책과 다중 Worker 환경의 `SKIP LOCKED` 선점
+- DEAD 운영 알림, 원인별 필터와 수동 재처리 감사 로그

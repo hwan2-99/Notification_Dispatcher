@@ -12,6 +12,7 @@ import jakarta.persistence.Enumerated;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import lombok.AccessLevel;
@@ -20,7 +21,17 @@ import lombok.NoArgsConstructor;
 
 @Getter
 @Entity
-@Table(name = "notifications", uniqueConstraints = @UniqueConstraint(name = "uk_notifications_request_id", columnNames = "request_id"))
+@Table(
+        name = "notifications",
+        uniqueConstraints = @UniqueConstraint(name = "uk_notifications_request_id", columnNames = "request_id"),
+        indexes = {
+                @Index(name = "idx_notifications_status_requested_at", columnList = "status, requested_at"),
+                @Index(name = "idx_notifications_status_processing_started_at", columnList = "status, processing_started_at"),
+                @Index(name = "idx_notifications_status_next_retry_at", columnList = "status, next_retry_at"),
+                @Index(name = "idx_notifications_status_last_attempt_at", columnList = "status, last_attempt_at"),
+                @Index(name = "idx_notifications_server_retry_due", columnList = "status, server_directed_retry, next_retry_at")
+        }
+)
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class NotificationEntity extends BaseEntity {
 
@@ -49,9 +60,12 @@ public class NotificationEntity extends BaseEntity {
     private NotificationStatus status;
 
     @Embedded
-    private NotificationDateValue notificationDate;
+    private NotificationDate notificationDate;
 
-    private NotificationEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDateValue notificationDate) {
+    @Embedded
+    private NotificationRetry notificationRetry;
+
+    private NotificationEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate, NotificationRetry notificationRetry) {
         this.id = id;
         this.requestId = requestId;
         this.recipient = recipient;
@@ -60,14 +74,17 @@ public class NotificationEntity extends BaseEntity {
         this.content = content;
         this.status = status;
         this.notificationDate = notificationDate;
+        this.notificationRetry = notificationRetry;
     }
 
     public static NotificationEntity from(Notification notification) {
-        NotificationDateValue notificationDate = NotificationDateValue.of(notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt());
-        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate);
+        NotificationDate notificationDate = NotificationDate.of(notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt());
+        NotificationRetry notificationRetry = NotificationRetry.from(notification.getNotificationRetry());
+        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate, notificationRetry);
     }
 
     public Notification toDomain() {
-        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt());
+        NotificationRetry retry = notificationRetry == null ? NotificationRetry.initial() : notificationRetry;
+        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retry.getRetryCount(), retry.getLastError(), retry.getLastAttemptAt(), retry.getNextRetryAt(), retry.getProcessingStartedAt(), retry.getProcessingAttemptId(), retry.isServerDirectedRetry());
     }
 }

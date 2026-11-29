@@ -34,6 +34,15 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
+    void 재처리할_수_없는_알림은_충돌_응답으로_변환한다() {
+        ResponseEntity<ErrorResponse> response = handler.handleBusinessException(new BusinessException(ErrorCode.NOTIFICATION_NOT_RETRYABLE));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getBody()).isNotNull();
+        assertThat(response.getBody().getCode()).isEqualTo("NOTIFICATION_004");
+    }
+
+    @Test
     void 예상하지_못한_예외의_내부_내용을_응답에_노출하지_않는다() {
         ResponseEntity<ErrorResponse> response = handler.handleException(new RuntimeException("민감한 내부 오류"));
 

@@ -27,4 +27,11 @@ class KafkaNotificationConsumerTest {
 
         verify(sendNotificationUseCase).send(event);
     }
+
+    @Test
+    void 재시도를_소진한_알림을_DLT에서_처리할_수_있다() {
+        NotificationEvent event = new NotificationEvent("order-1001-payment-completed");
+
+        notificationConsumer.handleDlt(event);
+    }
 }

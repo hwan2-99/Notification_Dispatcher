@@ -4,5 +4,5 @@ import com.example.domain.notification.entity.Notification;
 
 public interface NotificationSender {
 
-    void send(Notification notification);
+    NotificationSendResult send(Notification notification);
 }

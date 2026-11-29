@@ -15,8 +15,9 @@ public class Notification {
     private final String content;
     private NotificationStatus status;
     private final NotificationDate notificationDate;
+    private final NotificationRetry notificationRetry;
 
-    private Notification(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate) {
+    private Notification(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate, NotificationRetry notificationRetry) {
         this.id = id;
         this.requestId = requestId;
         this.recipient = recipient;
@@ -25,15 +26,32 @@ public class Notification {
         this.content = content;
         this.status = Objects.requireNonNull(status, "status는 필수입니다.");
         this.notificationDate = Objects.requireNonNull(notificationDate, "notificationDate는 필수입니다.");
+        this.notificationRetry = Objects.requireNonNull(notificationRetry, "notificationRetry는 필수입니다.");
         validate();
     }
 
     public static Notification create(String requestId, String recipient, NotificationChannel channel, String title, String content, LocalDateTime requestedAt) {
-        return new Notification(null, requestId, recipient, channel, title, content, NotificationStatus.PENDING, NotificationDate.create(requestedAt));
+        return new Notification(null, requestId, recipient, channel, title, content, NotificationStatus.PENDING, NotificationDate.create(requestedAt), NotificationRetry.init());
     }
 
     public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt) {
-        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt));
+        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, 0, null, null, null);
+    }
+
+    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt) {
+        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, null);
+    }
+
+    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
+        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, false);
+    }
+
+    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
+        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, null, serverDirectedRetry);
+    }
+
+    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, String processingAttemptId, boolean serverDirectedRetry) {
+        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt), NotificationRetry.restore(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, processingAttemptId, serverDirectedRetry));
     }
 
     public boolean isSent() {
@@ -57,7 +75,42 @@ public class Notification {
         }
 
         notificationDate.markAsSent(sentAt);
+        notificationRetry.completeProcessing();
         status = NotificationStatus.SENT;
+    }
+
+    public void markAsRetryWait(String error, LocalDateTime attemptedAt, LocalDateTime nextRetryAt) {
+        markAsRetryWait(error, attemptedAt, nextRetryAt, false);
+    }
+
+    public void markAsRetryWait(String error, LocalDateTime attemptedAt, LocalDateTime nextRetryAt, boolean serverDirectedRetry) {
+        validateProcessingStatus();
+        notificationRetry.recordRetry(error, attemptedAt, nextRetryAt, serverDirectedRetry);
+        status = NotificationStatus.RETRY_WAIT;
+    }
+
+    public void markAsFailed(String error, LocalDateTime attemptedAt) {
+        validateProcessingStatus();
+        notificationRetry.recordTerminalFailure(error, attemptedAt);
+        status = NotificationStatus.FAILED;
+    }
+
+    public void markAsDeliveryUnknown(String error, LocalDateTime attemptedAt) {
+        validateProcessingStatus();
+        notificationRetry.recordTerminalFailure(error, attemptedAt);
+        status = NotificationStatus.DELIVERY_UNKNOWN;
+    }
+
+    public void markAsDead(String error, LocalDateTime attemptedAt) {
+        validateProcessingStatus();
+        notificationRetry.recordTerminalFailure(error, attemptedAt);
+        status = NotificationStatus.DEAD;
+    }
+
+    private void validateProcessingStatus() {
+        if (status != NotificationStatus.PROCESSING) {
+            throw new IllegalStateException("PROCESSING 상태에서만 발송 결과를 기록할 수 있습니다.");
+        }
     }
 
     private void validate() {

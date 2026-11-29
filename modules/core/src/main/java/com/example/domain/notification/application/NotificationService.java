@@ -3,7 +3,6 @@ package com.example.domain.notification.application;
 import com.example.domain.notification.application.port.in.GetNotificationUseCase;
 import com.example.domain.notification.application.port.in.RegisterNotificationUseCase;
 import com.example.domain.notification.application.port.in.SendNotificationUseCase;
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.application.port.out.NotificationSender;
 import com.example.domain.notification.entity.Notification;
@@ -19,12 +18,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class NotificationService implements RegisterNotificationUseCase, GetNotificationUseCase, SendNotificationUseCase {
 
     private final NotificationRepository notificationRepository;
-    private final NotificationEventPublisher eventPublisher;
+    private final NotificationOutboxService notificationOutboxService;
     private final NotificationSender notificationSender;
+    private final NotificationClaimService notificationClaimService;
+    private final NotificationResultService notificationResultService;
 
     @Override
     @Idempotent(prefix = "notification:register:", key = "#command.requestId()", expiration = 5, timeUnit = TimeUnit.MINUTES)
@@ -38,11 +38,12 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
 
         Notification notification = Notification.create(command.requestId(), command.recipient(), command.channel(), command.title(), command.content(), LocalDateTime.now());
         Notification savedNotification = notificationRepository.save(notification);
-        eventPublisher.publish(new NotificationEvent(savedNotification.getRequestId()));
+        notificationOutboxService.append(savedNotification.getRequestId());
         return NotificationResult.from(savedNotification);
     }
 
     @Override
+    @Transactional(readOnly = true)
     public NotificationResult getByRequestId(String requestId) {
         Notification notification = notificationRepository.findByRequestId(requestId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
@@ -50,24 +51,17 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
     }
 
     @Override
-    @Transactional
     public void send(NotificationEvent event) {
-        Notification notification = notificationRepository.findByRequestId(event.requestId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
-
-        if (notification.isSent()) {
-            return;
-        }
-
-        if (!notificationRepository.claimForSending(event.requestId())) {
-            return;
-        }
-
-        Notification claimedNotification = notificationRepository.findByRequestId(event.requestId())
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOTIFICATION_NOT_FOUND));
-        notificationSender.send(claimedNotification);
-        claimedNotification.markAsSent(LocalDateTime.now());
-        notificationRepository.save(claimedNotification);
+        notificationClaimService.claim(event.requestId()).ifPresent(claimed -> {
+            var sendResult = notificationSender.send(claimed.notification());
+            boolean completed = notificationResultService.complete(event.requestId(), claimed.processingAttemptId(), sendResult);
+            if (!completed) {
+                return;
+            }
+            if (sendResult.isRetryable() && sendResult.retryAfter() == null) {
+                throw new NotificationRetryableException(event.requestId(), sendResult.errorMessage());
+            }
+        });
     }
 
     private void validateSameRequest(Notification existingNotification, RegisterNotificationCommand command) {

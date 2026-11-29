@@ -3,12 +3,13 @@ package com.example.domain.notification.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.example.domain.notification.application.port.out.NotificationEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
+import com.example.domain.notification.application.port.out.NotificationSendResult;
 import com.example.domain.notification.application.port.out.NotificationSender;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
@@ -16,6 +17,7 @@ import com.example.domain.notification.entity.NotificationStatus;
 import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
@@ -27,14 +29,22 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class NotificationServiceTest {
 
+    private static final String PROCESSING_ATTEMPT_ID = "attempt-a";
+
     @Mock
     private NotificationRepository notificationRepository;
 
     @Mock
-    private NotificationEventPublisher eventPublisher;
+    private NotificationOutboxService notificationOutboxService;
 
     @Mock
     private NotificationSender notificationSender;
+
+    @Mock
+    private NotificationClaimService notificationClaimService;
+
+    @Mock
+    private NotificationResultService notificationResultService;
 
     @InjectMocks
     private NotificationService notificationService;
@@ -51,7 +61,7 @@ class NotificationServiceTest {
         assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
         assertThat(result.requestedAt()).isNotNull();
         verify(notificationRepository).save(any(Notification.class));
-        verify(eventPublisher).publish(any(NotificationEvent.class));
+        verify(notificationOutboxService).append(command.requestId());
     }
 
     @Test
@@ -66,7 +76,7 @@ class NotificationServiceTest {
         assertThat(result.requestId()).isEqualTo(command.requestId());
         assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
         verify(notificationRepository, never()).save(any(Notification.class));
-        verify(eventPublisher, never()).publish(any());
+        verify(notificationOutboxService, never()).append(any());
     }
 
     @Test
@@ -78,7 +88,7 @@ class NotificationServiceTest {
         assertThatThrownBy(() -> notificationService.register(command))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.IDEMPOTENCY_KEY_CONFLICT));
         verify(notificationRepository, never()).save(any(Notification.class));
-        verify(eventPublisher, never()).publish(any());
+        verify(notificationOutboxService, never()).append(any());
     }
 
     @Test
@@ -89,7 +99,7 @@ class NotificationServiceTest {
 
         assertThatThrownBy(() -> notificationService.register(command))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DUPLICATE_NOTIFICATION));
-        verify(eventPublisher, never()).publish(any());
+        verify(notificationOutboxService, never()).append(any());
     }
 
     @Test
@@ -113,68 +123,95 @@ class NotificationServiceTest {
     }
 
     @Test
-    void 대기_중인_알림을_발송하면_발송_완료_상태가_된다() {
-        Notification pendingNotification = createNotification("order-1001-payment-completed");
+    void 선점한_알림을_발송하고_결과를_저장한다() {
         Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
-        NotificationEvent event = new NotificationEvent(pendingNotification.getRequestId());
-        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(pendingNotification)).thenReturn(Optional.of(processingNotification));
-        when(notificationRepository.claimForSending(event.requestId())).thenReturn(true);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.success(200);
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
+        when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(true);
 
         notificationService.send(event);
 
-        assertThat(processingNotification.isSent()).isTrue();
-        assertThat(processingNotification.getNotificationDate().getSentAt()).isNotNull();
         verify(notificationSender).send(processingNotification);
-        verify(notificationRepository).save(processingNotification);
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
+    }
+
+    @Test
+    void 재시도_가능한_발송_실패는_결과를_저장한_후_재시도_예외를_발생시킨다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.retryableFailure(503, "Mock API HTTP 503");
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
+        when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(true);
+
+        assertThatThrownBy(() -> notificationService.send(event))
+                .isInstanceOfSatisfying(NotificationRetryableException.class, exception -> assertThat(exception.getRequestId()).isEqualTo(event.requestId()));
+
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
+    }
+
+    @Test
+    void Retry_After가_있는_발송_실패는_Kafka_Retry_Topic으로_즉시_전달하지_않는다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.retryableFailure(429, "Mock API HTTP 429", Duration.ofSeconds(30));
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
+        when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(true);
+
+        notificationService.send(event);
+
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
     }
 
     @Test
     void 다른_소비자가_알림을_선점했으면_중복_발송하지_않는다() {
-        Notification notification = createNotification("order-1001-payment-completed");
-        NotificationEvent event = new NotificationEvent(notification.getRequestId());
-        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
-        when(notificationRepository.claimForSending(event.requestId())).thenReturn(false);
+        NotificationEvent event = new NotificationEvent("order-1001-payment-completed");
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.empty());
 
         notificationService.send(event);
 
         verify(notificationSender, never()).send(any());
-        verify(notificationRepository, never()).save(any());
+        verify(notificationResultService, never()).complete(any(), any(), any());
     }
 
     @Test
-    void 이미_발송된_알림은_중복_발송하지_않는다() {
-        LocalDateTime firstSentAt = LocalDateTime.of(2026, 11, 3, 12, 0);
-        Notification notification = restoreNotification(NotificationStatus.SENT, firstSentAt);
-        NotificationEvent event = new NotificationEvent(notification.getRequestId());
-        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.of(notification));
+    void 예상하지_못한_발송_예외가_발생하면_결과를_저장하지_않는다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
+        doThrow(new IllegalStateException("Mock API 발송 실패")).when(notificationSender).send(processingNotification);
+
+        assertThatThrownBy(() -> notificationService.send(event)).isInstanceOf(IllegalStateException.class);
+
+        verify(notificationResultService, never()).complete(any(), any(), any());
+    }
+
+    @Test
+    void 선점권을_잃은_재시도_결과는_Kafka_재시도_예외를_발생시키지_않는다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.retryableFailure(503, "Mock API HTTP 503");
+        when(notificationClaimService.claim(event.requestId())).thenReturn(Optional.of(claimed(processingNotification)));
+        when(notificationSender.send(processingNotification)).thenReturn(sendResult);
+        when(notificationResultService.complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult)).thenReturn(false);
 
         notificationService.send(event);
 
-        assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(firstSentAt);
-        verify(notificationRepository, never()).claimForSending(any());
-        verify(notificationSender, never()).send(any());
-        verify(notificationRepository, never()).save(any());
-    }
-
-    @Test
-    void 등록되지_않은_알림은_발송할_수_없다() {
-        Notification notification = createNotification("order-1001-payment-completed");
-        NotificationEvent event = new NotificationEvent(notification.getRequestId());
-        when(notificationRepository.findByRequestId(event.requestId())).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> notificationService.send(event))
-                .isInstanceOfSatisfying(BusinessException.class, exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOTIFICATION_NOT_FOUND));
+        verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
     }
 
     private RegisterNotificationCommand createCommand(String requestId) {
         return new RegisterNotificationCommand(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
     }
 
-    private Notification createNotification(String requestId) {
-        return Notification.create(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", LocalDateTime.of(2026, 11, 3, 11, 0));
-    }
-
     private Notification restoreNotification(NotificationStatus status, LocalDateTime sentAt) {
         return Notification.restore(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", status, LocalDateTime.of(2026, 11, 3, 11, 0), sentAt);
+    }
+
+    private ClaimedNotification claimed(Notification notification) {
+        return new ClaimedNotification(notification, PROCESSING_ATTEMPT_ID);
     }
 }

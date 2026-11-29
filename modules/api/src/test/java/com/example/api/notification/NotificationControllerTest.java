@@ -9,16 +9,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.example.api.notification.dto.NotificationRequest;
+import com.example.domain.notification.application.NotificationPageResult;
 import com.example.domain.notification.application.NotificationResult;
 import com.example.domain.notification.application.RegisterNotificationCommand;
+import com.example.domain.notification.application.port.in.GetDeadNotificationsUseCase;
 import com.example.domain.notification.application.port.in.GetNotificationUseCase;
 import com.example.domain.notification.application.port.in.RegisterNotificationUseCase;
+import com.example.domain.notification.application.port.in.RetryDeadNotificationUseCase;
 import com.example.domain.notification.entity.NotificationChannel;
 import com.example.domain.notification.entity.NotificationStatus;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import com.example.global.exception.GlobalExceptionHandler;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -37,6 +41,12 @@ class NotificationControllerTest {
 
     @Mock
     private GetNotificationUseCase getNotificationUseCase;
+
+    @Mock
+    private GetDeadNotificationsUseCase getDeadNotificationsUseCase;
+
+    @Mock
+    private RetryDeadNotificationUseCase retryDeadNotificationUseCase;
 
     @InjectMocks
     private NotificationController notificationController;
@@ -103,6 +113,57 @@ class NotificationControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value("NOTIFICATION_001"));
+    }
+
+    @Test
+    void DEAD_알림을_페이지로_조회할_수_있다() throws Exception {
+        NotificationResult deadResult = new NotificationResult(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.DEAD, LocalDateTime.of(2026, 11, 2, 12, 0), null, 3, "Mock API 503", LocalDateTime.of(2026, 11, 2, 12, 1), null, null);
+        when(getDeadNotificationsUseCase.getDeadNotifications(0, 20))
+                .thenReturn(new NotificationPageResult(List.of(deadResult), 0, 20, 1, 1));
+
+        mockMvc.perform(get("/notifications").param("status", "DEAD"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.content[0].requestId").value(deadResult.requestId()))
+                .andExpect(jsonPath("$.data.content[0].status").value("DEAD"))
+                .andExpect(jsonPath("$.data.content[0].retryCount").value(3))
+                .andExpect(jsonPath("$.data.totalElements").value(1))
+                .andExpect(jsonPath("$.data.totalPages").value(1));
+    }
+
+    @Test
+    void DEAD가_아닌_상태_목록은_조회할_수_없다() throws Exception {
+        mockMvc.perform(get("/notifications").param("status", "FAILED"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_001"))
+                .andExpect(jsonPath("$.message").value("현재 DEAD 상태 조회만 지원합니다."));
+
+        verifyNoInteractions(getDeadNotificationsUseCase);
+    }
+
+    @Test
+    void DEAD_알림의_수동_재처리를_요청할_수_있다() throws Exception {
+        NotificationResult pendingResult = new NotificationResult(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
+        when(retryDeadNotificationUseCase.retryDeadNotification(pendingResult.requestId())).thenReturn(pendingResult);
+
+        mockMvc.perform(post("/notifications/requests/{requestId}/retry", pendingResult.requestId()))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.message").value("알림 수동 재처리 요청이 등록되었습니다."))
+                .andExpect(jsonPath("$.data.requestId").value(pendingResult.requestId()))
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andExpect(jsonPath("$.data.retryCount").value(0));
+    }
+
+    @Test
+    void DEAD가_아닌_알림의_수동_재처리를_요청하면_충돌_응답을_반환한다() throws Exception {
+        String requestId = "order-1001-payment-completed";
+        when(retryDeadNotificationUseCase.retryDeadNotification(requestId))
+                .thenThrow(new BusinessException(ErrorCode.NOTIFICATION_NOT_RETRYABLE));
+
+        mockMvc.perform(post("/notifications/requests/{requestId}/retry", requestId))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("NOTIFICATION_004"));
     }
 
     @Test

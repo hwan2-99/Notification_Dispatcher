@@ -23,7 +23,42 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+    listener:
+      concurrency: ${KAFKA_CONSUMER_CONCURRENCY:3}
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+
+notification:
+  worker:
+    enabled: ${NOTIFICATION_WORKER_ENABLED:true}
+  sender:
+    base-url: ${MOCK_SEND_BASE_URL:http://localhost:8081}
+    connect-timeout: ${MOCK_SEND_CONNECT_TIMEOUT:2s}
+    read-timeout: ${MOCK_SEND_READ_TIMEOUT:5s}
+  retry:
+    max-count: ${NOTIFICATION_RETRY_MAX_COUNT:3}
+    delays: ${NOTIFICATION_RETRY_DELAYS:1s,5s,15s}
+  retry-dispatch:
+    fixed-delay: ${NOTIFICATION_RETRY_DISPATCH_FIXED_DELAY:1s}
+    initial-delay: ${NOTIFICATION_RETRY_DISPATCH_INITIAL_DELAY:1s}
+    batch-size: ${NOTIFICATION_RETRY_DISPATCH_BATCH_SIZE:100}
+  outbox:
+    fixed-delay: ${NOTIFICATION_OUTBOX_FIXED_DELAY:100ms}
+    initial-delay: ${NOTIFICATION_OUTBOX_INITIAL_DELAY:1s}
+    processing-timeout: ${NOTIFICATION_OUTBOX_PROCESSING_TIMEOUT:30s}
+    retry-delay: ${NOTIFICATION_OUTBOX_RETRY_DELAY:5s}
+    publish-timeout: ${NOTIFICATION_OUTBOX_PUBLISH_TIMEOUT:5s}
+    batch-size: ${NOTIFICATION_OUTBOX_BATCH_SIZE:500}
+    max-attempts: ${NOTIFICATION_OUTBOX_MAX_ATTEMPTS:10}
+  kafka-retry:
+    attempts: ${NOTIFICATION_KAFKA_RETRY_ATTEMPTS:4}
+    delay-ms: ${NOTIFICATION_KAFKA_RETRY_DELAY_MS:1000}
+    multiplier: ${NOTIFICATION_KAFKA_RETRY_MULTIPLIER:5}
+    max-delay-ms: ${NOTIFICATION_KAFKA_RETRY_MAX_DELAY_MS:15000}
+  recovery:
+    processing-timeout: ${NOTIFICATION_PROCESSING_TIMEOUT:30s}
+    fixed-delay: ${NOTIFICATION_RECOVERY_FIXED_DELAY:5m}
+    initial-delay: ${NOTIFICATION_RECOVERY_INITIAL_DELAY:1m}
+    batch-size: ${NOTIFICATION_RECOVERY_BATCH_SIZE:100}

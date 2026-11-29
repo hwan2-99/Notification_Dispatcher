@@ -34,6 +34,12 @@ class NotificationTest {
             assertThat(notification.getStatus()).isEqualTo(NotificationStatus.PENDING);
             assertThat(notification.getNotificationDate().getRequestedAt()).isEqualTo(REQUESTED_AT);
             assertThat(notification.getNotificationDate().getSentAt()).isNull();
+            assertThat(notification.getNotificationRetry().getRetryCount()).isZero();
+            assertThat(notification.getNotificationRetry().getLastError()).isNull();
+            assertThat(notification.getNotificationRetry().getLastAttemptAt()).isNull();
+            assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+            assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isFalse();
         }
 
         @ParameterizedTest
@@ -79,6 +85,91 @@ class NotificationTest {
     }
 
     @Nested
+    class Failure {
+
+        @Test
+        void 재시도_가능한_실패는_재시도_대기_상태와_실패_정보를_기록한다() {
+            Notification notification = createProcessingNotification();
+            LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+            LocalDateTime nextRetryAt = attemptedAt.plusSeconds(5);
+
+            notification.markAsRetryWait("Mock API 503", attemptedAt, nextRetryAt);
+
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.RETRY_WAIT);
+            assertThat(notification.getNotificationRetry().getRetryCount()).isEqualTo(1);
+            assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("Mock API 503");
+            assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
+            assertThat(notification.getNotificationRetry().getNextRetryAt()).isEqualTo(nextRetryAt);
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+            assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isFalse();
+        }
+
+        @Test
+        void 외부_API가_지정한_재시도는_별도_재발행_대상으로_기록한다() {
+            Notification notification = createProcessingNotification();
+            LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+
+            notification.markAsRetryWait("Mock API 429", attemptedAt, attemptedAt.plusSeconds(30), true);
+
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.RETRY_WAIT);
+            assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isTrue();
+        }
+
+        @Test
+        void 재시도하지_않는_실패는_실패_상태와_원인을_기록한다() {
+            Notification notification = createProcessingNotification();
+            LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+
+            notification.markAsFailed("Mock API 400", attemptedAt);
+
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.FAILED);
+            assertThat(notification.getNotificationRetry().getRetryCount()).isZero();
+            assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("Mock API 400");
+            assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
+            assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+        }
+
+        @Test
+        void 최대_재시도를_초과한_실패는_Dead_상태로_기록한다() {
+            Notification notification = createProcessingNotification();
+            LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+
+            notification.markAsDead("최대 재시도 횟수 초과", attemptedAt);
+
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.DEAD);
+            assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("최대 재시도 횟수 초과");
+            assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
+            assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+        }
+
+        @Test
+        void 발송_결과를_알_수_없는_실패는_발송_불명_상태로_기록한다() {
+            Notification notification = createProcessingNotification();
+            LocalDateTime attemptedAt = LocalDateTime.of(2026, 11, 16, 12, 0);
+
+            notification.markAsDeliveryUnknown("read timed out", attemptedAt);
+
+            assertThat(notification.getStatus()).isEqualTo(NotificationStatus.DELIVERY_UNKNOWN);
+            assertThat(notification.getNotificationRetry().getRetryCount()).isZero();
+            assertThat(notification.getNotificationRetry().getLastError()).isEqualTo("read timed out");
+            assertThat(notification.getNotificationRetry().getLastAttemptAt()).isEqualTo(attemptedAt);
+            assertThat(notification.getNotificationRetry().getNextRetryAt()).isNull();
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
+        }
+
+        @Test
+        void 처리_중이_아닌_알림에는_실패_결과를_기록할_수_없다() {
+            Notification notification = createNotification(REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, CONTENT, REQUESTED_AT);
+
+            assertThatThrownBy(() -> notification.markAsRetryWait("Mock API 503", LocalDateTime.of(2026, 11, 16, 12, 0), LocalDateTime.of(2026, 11, 16, 12, 0, 5)))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("PROCESSING 상태에서만 발송 결과를 기록할 수 있습니다.");
+        }
+    }
+
+    @Nested
     class Send {
 
         @Test
@@ -91,6 +182,7 @@ class NotificationTest {
             assertThat(notification.isSent()).isTrue();
             assertThat(notification.getStatus()).isEqualTo(NotificationStatus.SENT);
             assertThat(notification.getNotificationDate().getSentAt()).isEqualTo(sentAt);
+            assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         }
 
         @Test
@@ -119,6 +211,6 @@ class NotificationTest {
     }
 
     private Notification createProcessingNotification() {
-        return Notification.restore(1L, REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, TITLE, CONTENT, NotificationStatus.PROCESSING, REQUESTED_AT, null);
+        return Notification.restore(1L, REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, TITLE, CONTENT, NotificationStatus.PROCESSING, REQUESTED_AT, null, 0, null, null, null, LocalDateTime.of(2026, 11, 3, 11, 0));
     }
 }

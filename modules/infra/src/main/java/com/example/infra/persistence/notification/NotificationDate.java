@@ -10,7 +10,7 @@ import lombok.NoArgsConstructor;
 @Getter
 @Embeddable
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class NotificationDateValue {
+public class NotificationDate {
 
     @Column(nullable = false, updatable = false)
     private LocalDateTime requestedAt;
@@ -18,12 +18,12 @@ public class NotificationDateValue {
     @Column
     private LocalDateTime sentAt;
 
-    private NotificationDateValue(LocalDateTime requestedAt, LocalDateTime sentAt) {
+    private NotificationDate(LocalDateTime requestedAt, LocalDateTime sentAt) {
         this.requestedAt = requestedAt;
         this.sentAt = sentAt;
     }
 
-    public static NotificationDateValue of(LocalDateTime requestedAt, LocalDateTime sentAt) {
-        return new NotificationDateValue(requestedAt, sentAt);
+    public static NotificationDate of(LocalDateTime requestedAt, LocalDateTime sentAt) {
+        return new NotificationDate(requestedAt, sentAt);
     }
 }
