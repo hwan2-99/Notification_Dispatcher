@@ -271,13 +271,14 @@ GET /notifications/requests/{requestId}
 ### 요청자별 최근 7일 내역 조회
 
 ```http
-GET /requesters/{requesterId}/notifications?cursor={cursor}&size=20
+GET /requesters/{requesterId}/notifications?deliveryResult=SUCCESS&cursor={cursor}&size=20
 ```
 
 - 최초 조회일을 포함한 최근 7일을 조회합니다. 예를 들어 기준일이 11월 30일이면 `11월 24일 00:00 이상, 12월 1일 00:00 미만`이 조회 범위입니다.
 - `requestedAt DESC, id DESC` 순서의 Cursor 기반 페이징을 사용하며 `size`는 기본 20, 최대 100입니다.
 - 응답의 `deliveryResult`는 내부 상태를 `PENDING`, `SUCCESS`, `FAILURE`, `UNKNOWN`으로 묶어 표현합니다.
-- 다음 페이지는 응답의 `nextCursor`를 그대로 전달합니다. 마지막 페이지는 `hasNext=false`, `nextCursor=null`입니다.
+- 선택 항목인 `deliveryResult`를 전달하면 해당 결과만 조회하며, 생략하면 전체 결과를 조회합니다.
+- 다음 페이지는 같은 `deliveryResult`와 응답의 `nextCursor`를 전달합니다. 마지막 페이지는 `hasNext=false`, `nextCursor=null`입니다.
 - `(requester_id, requested_at, id)` 복합 인덱스로 요청자 조건, 최근 7일 범위, 최근순 정렬과 Cursor 탐색을 지원합니다.
 
 ### DEAD 알림 조회
