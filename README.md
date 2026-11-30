@@ -211,6 +211,7 @@ Content-Type: application/json
 ```json
 {
   "requestId": "order-1001-payment-completed",
+  "requesterId": "requester-1",
   "recipient": "user@example.com",
   "channel": "EMAIL",
   "title": "결제 완료",
@@ -221,6 +222,7 @@ Content-Type: application/json
 | 필드 | 필수 | 제약 |
 |---|---:|---|
 | `requestId` | O | 최대 100자 |
+| `requesterId` | O | 최대 100자 |
 | `recipient` | O | 최대 255자 |
 | `channel` | O | `EMAIL`, `SMS`, `PUSH` |
 | `title` | X | 최대 200자 |
@@ -235,6 +237,7 @@ Content-Type: application/json
   "data": {
     "id": 1,
     "requestId": "order-1001-payment-completed",
+    "requesterId": "requester-1",
     "recipient": "user@example.com",
     "channel": "EMAIL",
     "title": "결제 완료",
@@ -258,6 +261,18 @@ GET /notifications/requests/{requestId}
 ```
 
 등록 응답을 받지 못했거나 발송 진행 상태를 확인할 때 사용합니다.
+
+### 요청자별 최근 7일 내역 조회
+
+```http
+GET /requesters/{requesterId}/notifications?cursor={cursor}&size=20
+```
+
+- 최초 조회일을 포함한 최근 7일을 조회합니다. 예를 들어 기준일이 11월 30일이면 `11월 24일 00:00 이상, 12월 1일 00:00 미만`이 조회 범위입니다.
+- `requestedAt DESC, id DESC` 순서의 Cursor 기반 페이징을 사용하며 `size`는 기본 20, 최대 100입니다.
+- 응답의 `deliveryResult`는 내부 상태를 `PENDING`, `SUCCESS`, `FAILURE`, `UNKNOWN`으로 묶어 표현합니다.
+- 다음 페이지는 응답의 `nextCursor`를 그대로 전달합니다. 마지막 페이지는 `hasNext=false`, `nextCursor=null`입니다.
+- `(requester_id, requested_at, id)` 복합 인덱스로 요청자 조건, 최근 7일 범위, 최근순 정렬과 Cursor 탐색을 지원합니다.
 
 ### DEAD 알림 조회
 
@@ -339,6 +354,7 @@ curl -i -X POST http://localhost:8080/notifications \
   -H 'Content-Type: application/json' \
   -d '{
     "requestId":"order-1001-payment-completed",
+    "requesterId":"requester-1",
     "recipient":"user@example.com",
     "channel":"EMAIL",
     "title":"결제 완료",
