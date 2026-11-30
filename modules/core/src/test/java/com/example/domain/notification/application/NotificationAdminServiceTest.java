@@ -103,6 +103,7 @@ class NotificationAdminServiceTest {
         return Notification.restore(
                 1L,
                 REQUEST_ID,
+                "requester-1",
                 "user@example.com",
                 NotificationChannel.EMAIL,
                 "결제 완료",

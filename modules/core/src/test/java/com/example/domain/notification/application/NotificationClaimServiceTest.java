@@ -64,6 +64,6 @@ class NotificationClaimServiceTest {
     }
 
     private Notification createProcessingNotification() {
-        return Notification.restore(1L, REQUEST_ID, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PROCESSING, LocalDateTime.of(2026, 11, 3, 11, 0), null, 0, null, null, null, LocalDateTime.of(2026, 11, 3, 11, 1));
+        return Notification.restore(1L, REQUEST_ID, "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PROCESSING, LocalDateTime.of(2026, 11, 3, 11, 0), null, 0, null, null, null, LocalDateTime.of(2026, 11, 3, 11, 1));
     }
 }

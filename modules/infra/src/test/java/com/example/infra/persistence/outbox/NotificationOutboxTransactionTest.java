@@ -60,7 +60,7 @@ class NotificationOutboxTransactionTest {
         TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
 
         assertThatThrownBy(() -> transactionTemplate.executeWithoutResult(status -> {
-            notificationRepository.save(Notification.create("request-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", LocalDateTime.of(2026, 11, 17, 12, 0)));
+            notificationRepository.save(Notification.create("request-1", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", LocalDateTime.of(2026, 11, 17, 12, 0)));
             outboxRepository.save(com.example.domain.notification.outbox.NotificationOutbox.pending("request-1", LocalDateTime.of(2026, 11, 17, 12, 0)));
             throw new IllegalStateException("outbox 저장 실패");
         })).isInstanceOf(IllegalStateException.class);
@@ -75,6 +75,7 @@ class NotificationOutboxTransactionTest {
         transactionTemplate.executeWithoutResult(status -> notificationRepository.save(Notification.restore(
                 null,
                 "request-1",
+                "requester-1",
                 "user@example.com",
                 NotificationChannel.EMAIL,
                 "제목",

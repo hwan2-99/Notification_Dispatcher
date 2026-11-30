@@ -258,6 +258,6 @@ class HttpNotificationSenderTest {
     }
 
     private Notification createNotification() {
-        return Notification.create("order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", LocalDateTime.of(2026, 11, 16, 12, 0));
+        return Notification.create("order-1001-payment-completed", "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", LocalDateTime.of(2026, 11, 16, 12, 0));
     }
 }

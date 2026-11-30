@@ -60,10 +60,10 @@ class NotificationControllerTest {
 
     @Test
     void 알림_발송_요청을_등록하면_승인_응답을_반환한다() throws Exception {
-        NotificationResult result = new NotificationResult(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
+        NotificationResult result = new NotificationResult(1L, "order-1001-payment-completed", "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
         when(registerNotificationUseCase.register(any(RegisterNotificationCommand.class))).thenReturn(result);
 
-        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"recipient\":\"user@example.com\",\"channel\":\"EMAIL\",\"title\":\"결제 완료\",\"content\":\"주문 결제가 완료되었습니다.\"}"))
+        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"requesterId\":\"requester-1\",\"recipient\":\"user@example.com\",\"channel\":\"EMAIL\",\"title\":\"결제 완료\",\"content\":\"주문 결제가 완료되었습니다.\"}"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.message").value("알림 발송 요청이 등록되었습니다."))
@@ -83,7 +83,7 @@ class NotificationControllerTest {
 
     @Test
     void 요청_아이디로_접수된_알림을_조회할_수_있다() throws Exception {
-        NotificationResult result = new NotificationResult(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
+        NotificationResult result = new NotificationResult(1L, "order-1001-payment-completed", "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
         when(getNotificationUseCase.getByRequestId(result.requestId())).thenReturn(result);
 
         mockMvc.perform(get("/notifications/requests/{requestId}", result.requestId()))
@@ -98,7 +98,7 @@ class NotificationControllerTest {
     void 동일한_요청_아이디에_다른_내용을_등록하면_충돌_응답을_반환한다() throws Exception {
         when(registerNotificationUseCase.register(any(RegisterNotificationCommand.class))).thenThrow(new BusinessException(ErrorCode.IDEMPOTENCY_KEY_CONFLICT));
 
-        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"recipient\":\"other@example.com\",\"channel\":\"EMAIL\",\"title\":\"결제 완료\",\"content\":\"다른 알림 내용입니다.\"}"))
+        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"requesterId\":\"requester-1\",\"recipient\":\"other@example.com\",\"channel\":\"EMAIL\",\"title\":\"결제 완료\",\"content\":\"다른 알림 내용입니다.\"}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value("NOTIFICATION_003"))
@@ -117,7 +117,7 @@ class NotificationControllerTest {
 
     @Test
     void DEAD_알림을_페이지로_조회할_수_있다() throws Exception {
-        NotificationResult deadResult = new NotificationResult(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.DEAD, LocalDateTime.of(2026, 11, 2, 12, 0), null, 3, "Mock API 503", LocalDateTime.of(2026, 11, 2, 12, 1), null, null);
+        NotificationResult deadResult = new NotificationResult(1L, "order-1001-payment-completed", "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.DEAD, LocalDateTime.of(2026, 11, 2, 12, 0), null, 3, "Mock API 503", LocalDateTime.of(2026, 11, 2, 12, 1), null, null);
         when(getDeadNotificationsUseCase.getDeadNotifications(0, 20))
                 .thenReturn(new NotificationPageResult(List.of(deadResult), 0, 20, 1, 1));
 
@@ -143,7 +143,7 @@ class NotificationControllerTest {
 
     @Test
     void DEAD_알림의_수동_재처리를_요청할_수_있다() throws Exception {
-        NotificationResult pendingResult = new NotificationResult(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
+        NotificationResult pendingResult = new NotificationResult(1L, "order-1001-payment-completed", "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PENDING, LocalDateTime.of(2026, 11, 2, 12, 0), null);
         when(retryDeadNotificationUseCase.retryDeadNotification(pendingResult.requestId())).thenReturn(pendingResult);
 
         mockMvc.perform(post("/notifications/requests/{requestId}/retry", pendingResult.requestId()))
@@ -168,7 +168,7 @@ class NotificationControllerTest {
 
     @Test
     void 지원하지_않는_알림_채널은_잘못된_요청으로_응답한다() throws Exception {
-        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"recipient\":\"user@example.com\",\"channel\":\"UNKNOWN\",\"title\":\"결제 완료\",\"content\":\"주문 결제가 완료되었습니다.\"}"))
+        mockMvc.perform(post("/notifications").contentType(MediaType.APPLICATION_JSON).content("{\"requestId\":\"order-1001-payment-completed\",\"requesterId\":\"requester-1\",\"recipient\":\"user@example.com\",\"channel\":\"UNKNOWN\",\"title\":\"결제 완료\",\"content\":\"주문 결제가 완료되었습니다.\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value("COMMON_001"))

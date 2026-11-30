@@ -81,7 +81,7 @@ class NotificationServiceTest {
 
     @Test
     void 동일한_요청_아이디에_다른_내용을_등록하면_충돌_예외가_발생한다() {
-        RegisterNotificationCommand command = new RegisterNotificationCommand("order-1001-payment-completed", "other@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
+        RegisterNotificationCommand command = new RegisterNotificationCommand("order-1001-payment-completed", "requester-1", "other@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
         Notification existingNotification = restoreNotification(NotificationStatus.PENDING, null);
         when(notificationRepository.findByRequestId(command.requestId())).thenReturn(Optional.of(existingNotification));
 
@@ -204,11 +204,11 @@ class NotificationServiceTest {
     }
 
     private RegisterNotificationCommand createCommand(String requestId) {
-        return new RegisterNotificationCommand(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
+        return new RegisterNotificationCommand(requestId, "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
     }
 
     private Notification restoreNotification(NotificationStatus status, LocalDateTime sentAt) {
-        return Notification.restore(1L, "order-1001-payment-completed", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", status, LocalDateTime.of(2026, 11, 3, 11, 0), sentAt);
+        return Notification.restore(1L, "order-1001-payment-completed", "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", status, LocalDateTime.of(2026, 11, 3, 11, 0), sentAt);
     }
 
     private ClaimedNotification claimed(Notification notification) {
