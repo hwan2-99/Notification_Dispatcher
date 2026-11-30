@@ -203,7 +203,7 @@ Consumer가 `PROCESSING`을 저장한 뒤 프로세스가 종료되면 해당 �
 
 - 기본 보관 기간은 90일이며 `requestedAt`이 기준 시각보다 오래된 종료 상태(`SENT`, `FAILED`, `DELIVERY_UNKNOWN`, `DEAD`)만 영구 삭제합니다.
 - 처리 중인 `PENDING`, `PROCESSING`, `RETRY_WAIT`은 보관 기간이 지나도 제외하고, 삭제 대상 알림과 연결된 Outbox를 같은 트랜잭션에서 먼저 삭제합니다.
-- 운영자의 명시적 선택 없이 데이터가 삭제되지 않도록 정리 스케줄러는 기본 비활성화합니다. 활성화하면 한 번에 1,000건씩 최대 10배치를 처리해 큰 삭제 트랜잭션을 피합니다.
+- 운영자의 명시적 선택 없이 데이터가 삭제되지 않도록 정리 스케줄러는 기본 비활성화합니다. 활성화하면 최초 1분 후부터 하루 간격으로 실행하고, 한 번에 1,000건씩 최대 10배치를 처리해 큰 삭제 트랜잭션을 피합니다.
 
 ## API
 
@@ -394,6 +394,8 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 | `NOTIFICATION_WORKER_ENABLED` | `true` | Consumer와 백그라운드 Worker 활성화 |
 | `NOTIFICATION_RETENTION_ENABLED` | `false` | 90일 초과 종료 알림 정리 활성화 |
 | `NOTIFICATION_RETENTION_PERIOD` | `90d` | 종료 알림 보관 기간 |
+| `NOTIFICATION_RETENTION_FIXED_DELAY` | `1d` | 이전 정리 완료 후 다음 실행까지의 간격 |
+| `NOTIFICATION_RETENTION_INITIAL_DELAY` | `1m` | 애플리케이션 시작 후 최초 정리까지의 지연 |
 | `NOTIFICATION_RETENTION_BATCH_SIZE` | `1000` | 한 배치에서 삭제할 최대 알림 수 |
 | `NOTIFICATION_RETENTION_MAX_BATCHES_PER_RUN` | `10` | 한 번의 스케줄 실행에서 처리할 최대 배치 수 |
 | `MYSQL_POOL_MAX_SIZE` | `30` | MySQL Hikari 최대 풀 크기 |
@@ -501,6 +503,12 @@ Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에
 ### 외부 호출과 트랜잭션을 분리한 이유
 
 발송 권한 선점, 외부 HTTP 호출, 결과 저장을 각각 분리했습니다. 외부 API가 느릴 때 DB 트랜잭션과 커넥션을 오래 점유하지 않기 위해서입니다. 그 대가로 선점 후 프로세스가 종료되는 중간 상태가 생길 수 있어 `processingStartedAt`과 복구 스케줄러가 필요합니다.
+
+### 아카이빙과 파티셔닝을 적용하지 않은 이유
+
+현재 요구사항에는 90일이 지난 알림을 감사 목적으로 장기 보관해야 한다는 조건이 없어 별도 저장소로 아카이빙하지 않고 종료 알림과 Outbox를 영구 삭제합니다. 법적 보존이나 통계 요구가 생기면 삭제 전에 Object Storage 또는 이력 전용 테이블로 옮기는 방식을 검토합니다.
+
+현재 데이터 규모에서는 복합 인덱스와 배치 삭제로 조회·정리 범위를 제한할 수 있어 파티셔닝을 적용하지 않았습니다. 데이터가 수천만 건 이상 누적되어 배치 삭제 비용이나 인덱스 크기가 운영 기준을 넘으면 `requested_at`의 월 단위 Range Partition을 후보로 검토합니다. MySQL 파티션 테이블의 Unique Key는 파티션 키를 포함해야 하므로 기존 `request_id` 유일성 보장과 스키마 변경 영향을 함께 검증해야 합니다.
 
 ### 현재 보장하지 않는 것
 
