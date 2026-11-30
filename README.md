@@ -419,6 +419,8 @@ MySQL 8.4.13에 100,000건을 저장하고 요청자 한 명의 최근 7일 데�
 
 인덱스 적용 후 별도 정렬 없이 요청자와 날짜 범위에서 바로 최근순으로 읽었습니다. 측정 시간은 로컬 단일 실행 결과이므로 절대 성능보다는 실행 계획과 조회 행 수의 변화를 판단 근거로 사용합니다. 재현 쿼리는 [`performance/mysql/notification-history-explain.sql`](./performance/mysql/notification-history-explain.sql)에 있습니다.
 
+Offset과 Cursor의 깊은 페이지 차이도 별도로 검증했습니다. 50만 건에서 앞의 20만 건을 지난 페이지를 조회했을 때, 인덱스 적용 후 Offset은 약 `262~318ms`가 걸렸고 Cursor는 Index Range Scan으로 20건만 읽어 약 `0.2~2.6ms`가 걸렸습니다. 실행 계획과 재현 방법은 [알림 조회 페이지네이션 성능 비교](./performance/results/notification-history-pagination-benchmark.md)에 정리했습니다.
+
 ### k6 시나리오
 
 ```bash
