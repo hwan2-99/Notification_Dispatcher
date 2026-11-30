@@ -12,6 +12,7 @@ import com.example.global.exception.ErrorCode;
 import com.example.infra.config.JpaConfig;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -261,15 +262,48 @@ class NotificationRepositoryAdapterTest {
         notificationRepository.save(Notification.create("other-requester", "requester-2", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", LocalDateTime.of(2026, 11, 30, 11, 0)));
         notificationRepository.save(Notification.create("outside-range", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", toExclusive));
 
-        var firstPage = notificationRepository.findRecentByRequester("requester-1", from, toExclusive, null, 2);
+        var firstPage = notificationRepository.findRecentByRequester("requester-1", from, toExclusive, List.of(), null, 2);
         Notification last = firstPage.get(firstPage.size() - 1);
         NotificationCursor cursor = new NotificationCursor(baseDate, last.getNotificationDate().getRequestedAt(), last.getId());
-        var nextPage = notificationRepository.findRecentByRequester("requester-1", from, toExclusive, cursor, 2);
+        var nextPage = notificationRepository.findRecentByRequester("requester-1", from, toExclusive, List.of(), cursor, 2);
 
         assertThat(firstPage).extracting(Notification::getRequestId)
                 .containsExactly("request-2", "request-1");
         assertThat(nextPage).extracting(Notification::getRequestId)
                 .containsExactly("request-3");
+    }
+
+    @Test
+    void 요청자의_최근_7일_알림을_발송_결과에_해당하는_상태로_필터링한다() {
+        LocalDateTime from = LocalDateTime.of(2026, 11, 24, 0, 0);
+        LocalDateTime toExclusive = LocalDateTime.of(2026, 12, 1, 0, 0);
+        notificationRepository.save(Notification.create(
+                "pending-request", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", from.plusHours(1)
+        ));
+        notificationRepository.save(Notification.restore(
+                null,
+                "sent-request",
+                "requester-1",
+                "user@example.com",
+                NotificationChannel.EMAIL,
+                "제목",
+                "내용",
+                NotificationStatus.SENT,
+                from.plusHours(2),
+                from.plusHours(3)
+        ));
+
+        var result = notificationRepository.findRecentByRequester(
+                "requester-1",
+                from,
+                toExclusive,
+                List.of(NotificationStatus.SENT),
+                null,
+                20
+        );
+
+        assertThat(result).extracting(Notification::getRequestId)
+                .containsExactly("sent-request");
     }
 
     @Test

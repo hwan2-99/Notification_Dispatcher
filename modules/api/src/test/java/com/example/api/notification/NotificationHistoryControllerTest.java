@@ -61,10 +61,12 @@ class NotificationHistoryControllerTest {
                 LocalDateTime.of(2026, 11, 30, 10, 0),
                 LocalDateTime.of(2026, 11, 30, 10, 1)
         );
-        when(getNotificationHistoryUseCase.getHistory("requester-1", null, 1))
+        when(getNotificationHistoryUseCase.getHistory("requester-1", DeliveryResult.SUCCESS, null, 1))
                 .thenReturn(new NotificationHistoryResult(List.of(item), nextCursor, true, 1));
 
-        mockMvc.perform(get("/requesters/{requesterId}/notifications", "requester-1").param("size", "1"))
+        mockMvc.perform(get("/requesters/{requesterId}/notifications", "requester-1")
+                        .param("deliveryResult", "SUCCESS")
+                        .param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content[0].requestId").value("request-1"))
                 .andExpect(jsonPath("$.data.content[0].deliveryResult").value("SUCCESS"))
@@ -76,6 +78,16 @@ class NotificationHistoryControllerTest {
     void 잘못된_cursor는_잘못된_요청으로_응답한다() throws Exception {
         mockMvc.perform(get("/requesters/{requesterId}/notifications", "requester-1")
                         .param("cursor", "invalid-cursor"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COMMON_001"));
+
+        verifyNoInteractions(getNotificationHistoryUseCase);
+    }
+
+    @Test
+    void 지원하지_않는_발송_결과_필터는_잘못된_요청으로_응답한다() throws Exception {
+        mockMvc.perform(get("/requesters/{requesterId}/notifications", "requester-1")
+                        .param("deliveryResult", "INVALID"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("COMMON_001"));
 

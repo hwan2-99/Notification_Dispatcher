@@ -43,10 +43,10 @@ class NotificationHistoryServiceTest {
                 notification(2L, "request-2", LocalDateTime.of(2026, 11, 29, 10, 0)),
                 notification(1L, "request-1", LocalDateTime.of(2026, 11, 28, 10, 0))
         );
-        when(notificationRepository.findRecentByRequester("requester-1", from, toExclusive, null, 3))
+        when(notificationRepository.findRecentByRequester("requester-1", from, toExclusive, List.of(), null, 3))
                 .thenReturn(fetched);
 
-        NotificationHistoryResult result = notificationHistoryService.getHistory("requester-1", null, 2);
+        NotificationHistoryResult result = notificationHistoryService.getHistory("requester-1", null, null, 2);
 
         assertThat(result.content()).extracting(NotificationHistoryItem::requestId)
                 .containsExactly("request-3", "request-2");
@@ -56,7 +56,7 @@ class NotificationHistoryServiceTest {
                 LocalDateTime.of(2026, 11, 29, 10, 0),
                 2L
         ));
-        verify(notificationRepository).findRecentByRequester("requester-1", from, toExclusive, null, 3);
+        verify(notificationRepository).findRecentByRequester("requester-1", from, toExclusive, List.of(), null, 3);
     }
 
     @Test
@@ -77,11 +77,14 @@ class NotificationHistoryServiceTest {
                 "requester-1",
                 LocalDateTime.of(2026, 11, 24, 0, 0),
                 LocalDateTime.of(2026, 12, 1, 0, 0),
+                List.of(NotificationStatus.SENT),
                 null,
                 21
         )).thenReturn(List.of(sent));
 
-        NotificationHistoryResult result = notificationHistoryService.getHistory("requester-1", null, 20);
+        NotificationHistoryResult result = notificationHistoryService.getHistory(
+                "requester-1", DeliveryResult.SUCCESS, null, 20
+        );
 
         assertThat(result.content()).singleElement()
                 .extracting(NotificationHistoryItem::deliveryResult)
