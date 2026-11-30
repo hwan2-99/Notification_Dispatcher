@@ -199,6 +199,12 @@ Consumer가 `PROCESSING`을 저장한 뒤 프로세스가 종료되면 해당 �
 
 현재는 알림 누락의 영향을 중복 발송보다 크게 보아, 처리 제한시간을 초과한 `PROCESSING` 알림을 `RETRY_WAIT`으로 전환해 자동 재발송합니다. 따라서 외부 API 성공 후 DB 반영 전에 프로세스가 종료되면 중복 발송이 발생할 수 있습니다. 실제 운영에서는 알림 유형별로 중복과 누락의 영향을 협의해 정책을 결정하고, 중복 영향이 큰 알림은 `DELIVERY_UNKNOWN`으로 전환해 자동 재발송을 보류합니다. 장기적으로는 외부 API의 `requestId` 기반 멱등성 또는 발송 결과 조회 기능을 통해 이 불확실성을 해소하려 했습니다.
 
+### 오래된 알림 정리
+
+- 기본 보관 기간은 90일이며 `requestedAt`이 기준 시각보다 오래된 종료 상태(`SENT`, `FAILED`, `DELIVERY_UNKNOWN`, `DEAD`)만 영구 삭제합니다.
+- 처리 중인 `PENDING`, `PROCESSING`, `RETRY_WAIT`은 보관 기간이 지나도 제외하고, 삭제 대상 알림과 연결된 Outbox를 같은 트랜잭션에서 먼저 삭제합니다.
+- 운영자의 명시적 선택 없이 데이터가 삭제되지 않도록 정리 스케줄러는 기본 비활성화합니다. 활성화하면 한 번에 1,000건씩 최대 10배치를 처리해 큰 삭제 트랜잭션을 피합니다.
+
 ## API
 
 ### 알림 등록
@@ -386,6 +392,10 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 | `NOTIFICATION_OUTBOX_MAX_ATTEMPTS` | `10` | Kafka 발행 최대 시도 횟수 |
 | `NOTIFICATION_PROCESSING_TIMEOUT` | `30s` | 멈춘 발송 작업 복구 기준 |
 | `NOTIFICATION_WORKER_ENABLED` | `true` | Consumer와 백그라운드 Worker 활성화 |
+| `NOTIFICATION_RETENTION_ENABLED` | `false` | 90일 초과 종료 알림 정리 활성화 |
+| `NOTIFICATION_RETENTION_PERIOD` | `90d` | 종료 알림 보관 기간 |
+| `NOTIFICATION_RETENTION_BATCH_SIZE` | `1000` | 한 배치에서 삭제할 최대 알림 수 |
+| `NOTIFICATION_RETENTION_MAX_BATCHES_PER_RUN` | `10` | 한 번의 스케줄 실행에서 처리할 최대 배치 수 |
 | `MYSQL_POOL_MAX_SIZE` | `30` | MySQL Hikari 최대 풀 크기 |
 
 ## 테스트와 성능 검증
@@ -504,6 +514,6 @@ Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에
 - 외부 API의 `requestId` 멱등성 계약 또는 발송 결과 조회 API
 - Prometheus/Grafana 기반 API p95·p99, Hikari pool, Kafka lag, 재시도·DEAD 지표
 - Circuit Breaker, Rate Limiter, jitter가 포함된 backoff
-- 개인정보 마스킹과 보관·파기 정책
-- Outbox 정리 정책과 다중 Worker 환경의 `SKIP LOCKED` 선점
+- 개인정보 마스킹과 법적 요구사항별 보관 기간 세분화
+- 다중 정리 Worker 환경의 `SKIP LOCKED` 선점과 삭제 처리량 모니터링
 - DEAD 운영 알림, 원인별 필터와 수동 재처리 감사 로그
