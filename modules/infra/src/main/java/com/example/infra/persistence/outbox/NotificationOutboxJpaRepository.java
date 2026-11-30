@@ -15,6 +15,14 @@ public interface NotificationOutboxJpaRepository extends JpaRepository<Notificat
     @Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
+            delete from NotificationOutboxEntity outbox
+            where outbox.event.requestId in :requestIds
+            """)
+    int deleteByRequestIds(@Param("requestIds") List<String> requestIds);
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
             update NotificationOutboxEntity outbox
             set outbox.dispatch.state.status = :pendingStatus,
                 outbox.dispatch.state.attemptCount = 0,

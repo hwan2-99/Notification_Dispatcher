@@ -18,6 +18,13 @@ import org.springframework.stereotype.Repository;
 public class NotificationRepositoryAdapter implements
         com.example.domain.notification.application.port.out.NotificationRepository {
 
+    private static final List<NotificationStatus> TERMINAL_STATUSES = List.of(
+            NotificationStatus.SENT,
+            NotificationStatus.FAILED,
+            NotificationStatus.DELIVERY_UNKNOWN,
+            NotificationStatus.DEAD
+    );
+
     private final NotificationRepository notificationJpaRepository;
 
     @Override
@@ -87,6 +94,18 @@ public class NotificationRepositoryAdapter implements
                 ? notificationJpaRepository.findFirstRecentPage(requesterId, from, toExclusive, pageRequest)
                 : notificationJpaRepository.findNextRecentPage(requesterId, from, toExclusive, cursor.lastRequestedAt(), cursor.lastId(), pageRequest);
         return entities.stream().map(NotificationEntity::toDomain).toList();
+    }
+
+    @Override
+    public List<String> findPurgeableRequestIds(LocalDateTime cutoff, int limit) {
+        return notificationJpaRepository.findPurgeable(TERMINAL_STATUSES, cutoff, PageRequest.of(0, limit)).stream()
+                .map(NotificationEntity::getRequestId)
+                .toList();
+    }
+
+    @Override
+    public int deletePurgeableByRequestIds(List<String> requestIds, LocalDateTime cutoff) {
+        return notificationJpaRepository.deletePurgeableByRequestIds(requestIds, TERMINAL_STATUSES, cutoff);
     }
 
     @Override

@@ -35,6 +35,10 @@ public interface NotificationRepository {
             int limit
     );
 
+    List<String> findPurgeableRequestIds(LocalDateTime cutoff, int limit);
+
+    int deletePurgeableByRequestIds(List<String> requestIds, LocalDateTime cutoff);
+
     long countByStatus(NotificationStatus status);
 
     boolean resetDeadForRetry(String requestId);

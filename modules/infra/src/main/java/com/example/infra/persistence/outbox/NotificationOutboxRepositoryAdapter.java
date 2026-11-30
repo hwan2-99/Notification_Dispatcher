@@ -74,4 +74,9 @@ public class NotificationOutboxRepositoryAdapter implements NotificationOutboxRe
     public boolean markDead(Long id, LocalDateTime processingStartedAt, String errorMessage, int maxAttempts) {
         return outboxJpaRepository.markDead(id, NotificationOutboxStatus.PROCESSING, NotificationOutboxStatus.DEAD, processingStartedAt, errorMessage, maxAttempts) == 1;
     }
+
+    @Override
+    public int deleteByRequestIds(List<String> requestIds) {
+        return outboxJpaRepository.deleteByRequestIds(requestIds);
+    }
 }

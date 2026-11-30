@@ -166,6 +166,34 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             Pageable pageable
     );
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            order by notification.notificationDate.requestedAt asc, notification.id asc
+            """)
+    List<NotificationEntity> findPurgeable(
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff,
+            Pageable pageable
+    );
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            delete from NotificationEntity notification
+            where notification.requestId in :requestIds
+              and notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            """)
+    int deletePurgeableByRequestIds(
+            @Param("requestIds") List<String> requestIds,
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff
+    );
+
     long countByStatus(NotificationStatus status);
 
     @Transactional
