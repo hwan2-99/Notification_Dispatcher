@@ -398,6 +398,17 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 
 도메인 상태 전이, 재시도 정책, 멱등성 AOP, HTTP 응답 분류, Kafka Producer/Consumer, Outbox 트랜잭션과 저장소, 복구 스케줄러, API 예외 응답을 단위·통합 테스트로 검증합니다.
 
+### 최근 7일 조회 실행 계획
+
+MySQL 8.4.13에 100,000건을 저장하고 요청자 한 명의 최근 7일 데이터 119건을 `LIMIT 21`로 조회했습니다. `(requester_id, requested_at, id)` 인덱스 추가 전후의 `EXPLAIN ANALYZE` 결과는 다음과 같습니다.
+
+| 조회 | 인덱스 적용 전 | 인덱스 적용 후 |
+|---|---|---|
+| 첫 페이지 | 전체 100,000행 스캔·정렬, 약 `33.2ms` | 역방향 Index Range Scan으로 21행 조회, 약 `0.11ms` |
+| Cursor 다음 페이지 | 전체 100,000행 스캔·정렬, 약 `32.8ms` | Cursor 범위 Index Range Scan으로 21행 조회, 약 `0.12ms` |
+
+인덱스 적용 후 별도 정렬 없이 요청자와 날짜 범위에서 바로 최근순으로 읽었습니다. 측정 시간은 로컬 단일 실행 결과이므로 절대 성능보다는 실행 계획과 조회 행 수의 변화를 판단 근거로 사용합니다. 재현 쿼리는 [`performance/mysql/notification-history-explain.sql`](./performance/mysql/notification-history-explain.sql)에 있습니다.
+
 ### k6 시나리오
 
 ```bash
