@@ -9,6 +9,7 @@ public class Notification {
 
     private final Long id;
     private final String requestId;
+    private final String requesterId;
     private final String recipient;
     private final NotificationChannel channel;
     private final String title;
@@ -17,9 +18,10 @@ public class Notification {
     private final NotificationDate notificationDate;
     private final NotificationRetry notificationRetry;
 
-    private Notification(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate, NotificationRetry notificationRetry) {
+    private Notification(Long id, String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate, NotificationRetry notificationRetry) {
         this.id = id;
         this.requestId = requestId;
+        this.requesterId = requesterId;
         this.recipient = recipient;
         this.channel = channel;
         this.title = title;
@@ -30,36 +32,37 @@ public class Notification {
         validate();
     }
 
-    public static Notification create(String requestId, String recipient, NotificationChannel channel, String title, String content, LocalDateTime requestedAt) {
-        return new Notification(null, requestId, recipient, channel, title, content, NotificationStatus.PENDING, NotificationDate.create(requestedAt), NotificationRetry.init());
+    public static Notification create(String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, LocalDateTime requestedAt) {
+        return new Notification(null, requestId, requesterId, recipient, channel, title, content, NotificationStatus.PENDING, NotificationDate.create(requestedAt), NotificationRetry.init());
     }
 
-    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt) {
-        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, 0, null, null, null);
+    public static Notification restore(Long id, String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt) {
+        return restore(id, requestId, requesterId, recipient, channel, title, content, status, requestedAt, sentAt, 0, null, null, null);
     }
 
-    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt) {
-        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, null);
+    public static Notification restore(Long id, String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt) {
+        return restore(id, requestId, requesterId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, null);
     }
 
-    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
-        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, false);
+    public static Notification restore(Long id, String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt) {
+        return restore(id, requestId, requesterId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, false);
     }
 
-    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
-        return restore(id, requestId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, null, serverDirectedRetry);
+    public static Notification restore(Long id, String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, boolean serverDirectedRetry) {
+        return restore(id, requestId, requesterId, recipient, channel, title, content, status, requestedAt, sentAt, retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, null, serverDirectedRetry);
     }
 
-    public static Notification restore(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, String processingAttemptId, boolean serverDirectedRetry) {
-        return new Notification(id, requestId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt), NotificationRetry.restore(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, processingAttemptId, serverDirectedRetry));
+    public static Notification restore(Long id, String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, LocalDateTime requestedAt, LocalDateTime sentAt, int retryCount, String lastError, LocalDateTime lastAttemptAt, LocalDateTime nextRetryAt, LocalDateTime processingStartedAt, String processingAttemptId, boolean serverDirectedRetry) {
+        return new Notification(id, requestId, requesterId, recipient, channel, title, content, status, NotificationDate.restore(requestedAt, sentAt), NotificationRetry.restore(retryCount, lastError, lastAttemptAt, nextRetryAt, processingStartedAt, processingAttemptId, serverDirectedRetry));
     }
 
     public boolean isSent() {
         return status == NotificationStatus.SENT;
     }
 
-    public boolean hasSameRequest(String recipient, NotificationChannel channel, String title, String content) {
-        return Objects.equals(this.recipient, recipient)
+    public boolean hasSameRequest(String requesterId, String recipient, NotificationChannel channel, String title, String content) {
+        return Objects.equals(this.requesterId, requesterId)
+                && Objects.equals(this.recipient, recipient)
                 && this.channel == channel
                 && Objects.equals(this.title, title)
                 && Objects.equals(this.content, content);
@@ -115,6 +118,7 @@ public class Notification {
 
     private void validate() {
         validateRequestId();
+        validateRequesterId();
         validateHasRecipient();
         validateHasChannel();
         validateHasContent();
@@ -123,6 +127,12 @@ public class Notification {
     private void validateRequestId() {
         if (requestId == null || requestId.isBlank()) {
             throw new IllegalArgumentException("requestId는 필수입니다.");
+        }
+    }
+
+    private void validateRequesterId() {
+        if (requesterId == null || requesterId.isBlank()) {
+            throw new IllegalArgumentException("requesterId는 필수입니다.");
         }
     }
 

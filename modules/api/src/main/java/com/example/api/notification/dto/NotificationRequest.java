@@ -11,6 +11,10 @@ public record NotificationRequest(
         @Size(max = 100, message = "requestId는 100자 이하여야 합니다.")
         String requestId,
 
+        @NotBlank(message = "requesterId는 필수입니다.")
+        @Size(max = 100, message = "requesterId는 100자 이하여야 합니다.")
+        String requesterId,
+
         @NotBlank(message = "recipient는 필수입니다.")
         @Size(max = 255, message = "recipient는 255자 이하여야 합니다.")
         String recipient,
@@ -27,6 +31,6 @@ public record NotificationRequest(
 ) {
 
     public RegisterNotificationCommand toCommand() {
-        return new RegisterNotificationCommand(requestId, recipient, channel, title, content);
+        return new RegisterNotificationCommand(requestId, requesterId, recipient, channel, title, content);
     }
 }

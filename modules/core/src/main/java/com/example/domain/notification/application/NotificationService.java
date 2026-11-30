@@ -36,7 +36,7 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
             return NotificationResult.from(existingNotification);
         }
 
-        Notification notification = Notification.create(command.requestId(), command.recipient(), command.channel(), command.title(), command.content(), LocalDateTime.now());
+        Notification notification = Notification.create(command.requestId(), command.requesterId(), command.recipient(), command.channel(), command.title(), command.content(), LocalDateTime.now());
         Notification savedNotification = notificationRepository.save(notification);
         notificationOutboxService.append(savedNotification.getRequestId());
         return NotificationResult.from(savedNotification);
@@ -65,7 +65,7 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
     }
 
     private void validateSameRequest(Notification existingNotification, RegisterNotificationCommand command) {
-        if (!existingNotification.hasSameRequest(command.recipient(), command.channel(), command.title(), command.content())) {
+        if (!existingNotification.hasSameRequest(command.requesterId(), command.recipient(), command.channel(), command.title(), command.content())) {
             throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_CONFLICT);
         }
     }

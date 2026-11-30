@@ -2,6 +2,7 @@ package com.example.infra.persistence.notification;
 
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationStatus;
+import com.example.domain.notification.application.NotificationCursor;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.time.LocalDateTime;
@@ -71,6 +72,21 @@ public class NotificationRepositoryAdapter implements
         return notificationJpaRepository.findAllByStatus(status, PageRequest.of(page, size)).stream()
                 .map(NotificationEntity::toDomain)
                 .toList();
+    }
+
+    @Override
+    public List<Notification> findRecentByRequester(
+            String requesterId,
+            LocalDateTime from,
+            LocalDateTime toExclusive,
+            NotificationCursor cursor,
+            int limit
+    ) {
+        PageRequest pageRequest = PageRequest.of(0, limit);
+        List<NotificationEntity> entities = cursor == null
+                ? notificationJpaRepository.findFirstRecentPage(requesterId, from, toExclusive, pageRequest)
+                : notificationJpaRepository.findNextRecentPage(requesterId, from, toExclusive, cursor.lastRequestedAt(), cursor.lastId(), pageRequest);
+        return entities.stream().map(NotificationEntity::toDomain).toList();
     }
 
     @Override

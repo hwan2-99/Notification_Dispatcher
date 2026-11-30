@@ -29,7 +29,8 @@ import lombok.NoArgsConstructor;
                 @Index(name = "idx_notifications_status_processing_started_at", columnList = "status, processing_started_at"),
                 @Index(name = "idx_notifications_status_next_retry_at", columnList = "status, next_retry_at"),
                 @Index(name = "idx_notifications_status_last_attempt_at", columnList = "status, last_attempt_at"),
-                @Index(name = "idx_notifications_server_retry_due", columnList = "status, server_directed_retry, next_retry_at")
+                @Index(name = "idx_notifications_server_retry_due", columnList = "status, server_directed_retry, next_retry_at"),
+                @Index(name = "idx_notifications_requester_requested_id", columnList = "requester_id, requested_at, id")
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -41,6 +42,9 @@ public class NotificationEntity extends BaseEntity {
 
     @Column(name = "request_id", nullable = false, updatable = false, length = 100)
     private String requestId;
+
+    @Column(name = "requester_id", nullable = false, updatable = false, length = 100)
+    private String requesterId;
 
     @Column(nullable = false, length = 255)
     private String recipient;
@@ -65,9 +69,10 @@ public class NotificationEntity extends BaseEntity {
     @Embedded
     private NotificationRetry notificationRetry;
 
-    private NotificationEntity(Long id, String requestId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate, NotificationRetry notificationRetry) {
+    private NotificationEntity(Long id, String requestId, String requesterId, String recipient, NotificationChannel channel, String title, String content, NotificationStatus status, NotificationDate notificationDate, NotificationRetry notificationRetry) {
         this.id = id;
         this.requestId = requestId;
+        this.requesterId = requesterId;
         this.recipient = recipient;
         this.channel = channel;
         this.title = title;
@@ -80,11 +85,11 @@ public class NotificationEntity extends BaseEntity {
     public static NotificationEntity from(Notification notification) {
         NotificationDate notificationDate = NotificationDate.of(notification.getNotificationDate().getRequestedAt(), notification.getNotificationDate().getSentAt());
         NotificationRetry notificationRetry = NotificationRetry.from(notification.getNotificationRetry());
-        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate, notificationRetry);
+        return new NotificationEntity(notification.getId(), notification.getRequestId(), notification.getRequesterId(), notification.getRecipient(), notification.getChannel(), notification.getTitle(), notification.getContent(), notification.getStatus(), notificationDate, notificationRetry);
     }
 
     public Notification toDomain() {
         NotificationRetry retry = notificationRetry == null ? NotificationRetry.initial() : notificationRetry;
-        return Notification.restore(id, requestId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retry.getRetryCount(), retry.getLastError(), retry.getLastAttemptAt(), retry.getNextRetryAt(), retry.getProcessingStartedAt(), retry.getProcessingAttemptId(), retry.isServerDirectedRetry());
+        return Notification.restore(id, requestId, requesterId, recipient, channel, title, content, status, notificationDate.getRequestedAt(), notificationDate.getSentAt(), retry.getRetryCount(), retry.getLastError(), retry.getLastAttemptAt(), retry.getNextRetryAt(), retry.getProcessingStartedAt(), retry.getProcessingAttemptId(), retry.isServerDirectedRetry());
     }
 }
