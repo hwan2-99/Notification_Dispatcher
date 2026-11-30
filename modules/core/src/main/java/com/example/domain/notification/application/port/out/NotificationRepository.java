@@ -31,6 +31,7 @@ public interface NotificationRepository {
             String requesterId,
             LocalDateTime from,
             LocalDateTime toExclusive,
+            List<NotificationStatus> statuses,
             NotificationCursor cursor,
             int limit
     );

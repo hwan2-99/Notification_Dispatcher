@@ -86,13 +86,21 @@ public class NotificationRepositoryAdapter implements
             String requesterId,
             LocalDateTime from,
             LocalDateTime toExclusive,
+            List<NotificationStatus> statuses,
             NotificationCursor cursor,
             int limit
     ) {
         PageRequest pageRequest = PageRequest.of(0, limit);
-        List<NotificationEntity> entities = cursor == null
-                ? notificationJpaRepository.findFirstRecentPage(requesterId, from, toExclusive, pageRequest)
-                : notificationJpaRepository.findNextRecentPage(requesterId, from, toExclusive, cursor.lastRequestedAt(), cursor.lastId(), pageRequest);
+        List<NotificationEntity> entities;
+        if (statuses.isEmpty()) {
+            entities = cursor == null
+                    ? notificationJpaRepository.findFirstRecentPage(requesterId, from, toExclusive, pageRequest)
+                    : notificationJpaRepository.findNextRecentPage(requesterId, from, toExclusive, cursor.lastRequestedAt(), cursor.lastId(), pageRequest);
+        } else {
+            entities = cursor == null
+                    ? notificationJpaRepository.findFirstRecentPageByStatuses(requesterId, from, toExclusive, statuses, pageRequest)
+                    : notificationJpaRepository.findNextRecentPageByStatuses(requesterId, from, toExclusive, statuses, cursor.lastRequestedAt(), cursor.lastId(), pageRequest);
+        }
         return entities.stream().map(NotificationEntity::toDomain).toList();
     }
 

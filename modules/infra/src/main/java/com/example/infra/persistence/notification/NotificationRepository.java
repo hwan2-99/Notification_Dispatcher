@@ -166,6 +166,49 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             Pageable pageable
     );
 
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.requesterId = :requesterId
+              and notification.notificationDate.requestedAt >= :from
+              and notification.notificationDate.requestedAt < :toExclusive
+              and notification.status in :statuses
+            order by notification.notificationDate.requestedAt desc, notification.id desc
+            """)
+    List<NotificationEntity> findFirstRecentPageByStatuses(
+            @Param("requesterId") String requesterId,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("statuses") List<NotificationStatus> statuses,
+            Pageable pageable
+    );
+
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.requesterId = :requesterId
+              and notification.notificationDate.requestedAt >= :from
+              and notification.notificationDate.requestedAt < :toExclusive
+              and notification.status in :statuses
+              and (
+                    notification.notificationDate.requestedAt < :cursorRequestedAt
+                    or (
+                        notification.notificationDate.requestedAt = :cursorRequestedAt
+                        and notification.id < :cursorId
+                    )
+                  )
+            order by notification.notificationDate.requestedAt desc, notification.id desc
+            """)
+    List<NotificationEntity> findNextRecentPageByStatuses(
+            @Param("requesterId") String requesterId,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("statuses") List<NotificationStatus> statuses,
+            @Param("cursorRequestedAt") LocalDateTime cursorRequestedAt,
+            @Param("cursorId") Long cursorId,
+            Pageable pageable
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
             select notification

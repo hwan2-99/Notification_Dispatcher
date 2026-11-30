@@ -3,6 +3,7 @@ package com.example.domain.notification.application;
 import com.example.domain.notification.application.port.in.GetNotificationHistoryUseCase;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.entity.Notification;
+import com.example.domain.notification.entity.NotificationStatus;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -22,7 +23,12 @@ public class NotificationHistoryService implements GetNotificationHistoryUseCase
 
     @Override
     @Transactional(readOnly = true)
-    public NotificationHistoryResult getHistory(String requesterId, NotificationCursor cursor, int size) {
+    public NotificationHistoryResult getHistory(
+            String requesterId,
+            DeliveryResult deliveryResult,
+            NotificationCursor cursor,
+            int size
+    ) {
         validate(requesterId, size);
         LocalDate baseDate = cursor == null ? LocalDate.now(clock) : cursor.baseDate();
         LocalDateTime from = baseDate.minusDays(6).atStartOfDay();
@@ -33,6 +39,7 @@ public class NotificationHistoryService implements GetNotificationHistoryUseCase
                 requesterId,
                 from,
                 toExclusive,
+                statuses(deliveryResult),
                 cursor,
                 size + 1
         );
@@ -43,6 +50,10 @@ public class NotificationHistoryService implements GetNotificationHistoryUseCase
                 .toList();
         NotificationCursor nextCursor = hasNext ? nextCursor(baseDate, content) : null;
         return new NotificationHistoryResult(content, nextCursor, hasNext, size);
+    }
+
+    private List<NotificationStatus> statuses(DeliveryResult deliveryResult) {
+        return deliveryResult == null ? List.of() : deliveryResult.statuses();
     }
 
     private void validate(String requesterId, int size) {
