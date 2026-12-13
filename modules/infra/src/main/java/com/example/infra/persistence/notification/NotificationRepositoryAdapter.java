@@ -117,6 +117,16 @@ public class NotificationRepositoryAdapter implements
     }
 
     @Override
+    public long countPurgeable(LocalDateTime cutoff) {
+        return notificationJpaRepository.countPurgeable(TERMINAL_STATUSES, cutoff);
+    }
+
+    @Override
+    public Optional<LocalDateTime> findOldestPurgeableRequestedAt(LocalDateTime cutoff) {
+        return notificationJpaRepository.findOldestPurgeableRequestedAt(TERMINAL_STATUSES, cutoff);
+    }
+
+    @Override
     public long countByStatus(NotificationStatus status) {
         return notificationJpaRepository.countByStatus(status);
     }

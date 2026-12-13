@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.example.domain.notification.application.NotificationRetentionService.RetentionResult;
+import com.example.domain.notification.application.NotificationRetentionService.RetentionBacklog;
 import com.example.domain.notification.application.port.out.NotificationOutboxRepository;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import java.time.Clock;
@@ -75,5 +76,27 @@ class NotificationRetentionServiceTest {
 
         assertThatThrownBy(() -> notificationRetentionService.purge(Duration.ofDays(90), 1000))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void 남은_정리_대상_수와_가장_오래된_초과_보관_시간을_조회한다() {
+        LocalDateTime cutoff = LocalDateTime.of(2026, 9, 1, 12, 0);
+        LocalDateTime oldestRequestedAt = LocalDateTime.of(2026, 8, 30, 12, 0);
+        when(notificationRepository.countPurgeable(cutoff)).thenReturn(50_000L);
+        when(notificationRepository.findOldestPurgeableRequestedAt(cutoff)).thenReturn(java.util.Optional.of(oldestRequestedAt));
+
+        RetentionBacklog backlog = notificationRetentionService.inspect(Duration.ofDays(90));
+
+        assertThat(backlog).isEqualTo(new RetentionBacklog(50_000, oldestRequestedAt, Duration.ofDays(2)));
+    }
+
+    @Test
+    void 남은_정리_대상이_없으면_빈_적체_정보를_반환한다() {
+        LocalDateTime cutoff = LocalDateTime.of(2026, 9, 1, 12, 0);
+        when(notificationRepository.countPurgeable(cutoff)).thenReturn(0L);
+
+        assertThat(notificationRetentionService.inspect(Duration.ofDays(90)))
+                .isEqualTo(RetentionBacklog.empty());
+        verify(notificationRepository, never()).findOldestPurgeableRequestedAt(cutoff);
     }
 }

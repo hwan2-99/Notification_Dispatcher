@@ -3,6 +3,7 @@ package com.example.infra.persistence.notification;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.example.domain.notification.application.NotificationRetentionService;
+import com.example.domain.notification.application.NotificationRetentionService.RetentionBacklog;
 import com.example.domain.notification.application.NotificationRetentionService.RetentionResult;
 import com.example.domain.notification.application.port.out.NotificationOutboxRepository;
 import com.example.domain.notification.entity.Notification;
@@ -64,6 +65,21 @@ class NotificationRetentionIntegrationTest {
         assertThat(notificationRepository.findByRequestId("old-sent")).isEmpty();
         assertThat(notificationRepository.findByRequestId("old-pending")).isPresent();
         assertThat(outboxJpaRepository.count()).isEqualTo(1);
+    }
+
+    @Test
+    void 남은_정리_대상과_가장_오래된_초과_보관_시간을_조회한다() {
+        LocalDateTime oldestRequestedAt = LocalDateTime.of(2026, 8, 1, 12, 0);
+        LocalDateTime recentRequestedAt = LocalDateTime.of(2026, 8, 15, 12, 0);
+        notificationRepository.save(terminalNotification("oldest-sent", oldestRequestedAt));
+        notificationRepository.save(terminalNotification("recent-failed", recentRequestedAt));
+        notificationRepository.save(Notification.create(
+                "old-pending", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", oldestRequestedAt
+        ));
+
+        RetentionBacklog backlog = notificationRetentionService.inspect(Duration.ofDays(90));
+
+        assertThat(backlog).isEqualTo(new RetentionBacklog(2, oldestRequestedAt, Duration.ofDays(31)));
     }
 
     private Notification terminalNotification(String requestId, LocalDateTime requestedAt) {

@@ -237,6 +237,28 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             @Param("cutoff") LocalDateTime cutoff
     );
 
+    @Query("""
+            select count(notification)
+            from NotificationEntity notification
+            where notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            """)
+    long countPurgeable(
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff
+    );
+
+    @Query("""
+            select min(notification.notificationDate.requestedAt)
+            from NotificationEntity notification
+            where notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            """)
+    Optional<LocalDateTime> findOldestPurgeableRequestedAt(
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff
+    );
+
     long countByStatus(NotificationStatus status);
 
     @Transactional

@@ -35,15 +35,45 @@ public class NotificationRetentionService {
         return new RetentionResult(deletedNotificationCount, deletedOutboxCount);
     }
 
-    private void validate(Duration retentionPeriod, int batchSize) {
-        if (retentionPeriod == null || retentionPeriod.isZero() || retentionPeriod.isNegative()) {
-            throw new IllegalArgumentException("retentionPeriod는 0보다 커야 합니다.");
+    @Transactional(readOnly = true)
+    public RetentionBacklog inspect(Duration retentionPeriod) {
+        validateRetentionPeriod(retentionPeriod);
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime cutoff = now.minus(retentionPeriod);
+        long remainingNotificationCount = notificationRepository.countPurgeable(cutoff);
+        if (remainingNotificationCount == 0) {
+            return RetentionBacklog.empty();
         }
+
+        LocalDateTime oldestRequestedAt = notificationRepository.findOldestPurgeableRequestedAt(cutoff)
+                .orElseThrow(() -> new IllegalStateException("정리 대상 알림 수와 가장 오래된 요청 시각이 일치하지 않습니다."));
+        Duration oldestOverdue = Duration.between(oldestRequestedAt.plus(retentionPeriod), now);
+        return new RetentionBacklog(remainingNotificationCount, oldestRequestedAt, oldestOverdue);
+    }
+
+    private void validate(Duration retentionPeriod, int batchSize) {
+        validateRetentionPeriod(retentionPeriod);
         if (batchSize <= 0) {
             throw new IllegalArgumentException("batchSize는 0보다 커야 합니다.");
         }
     }
 
+    private void validateRetentionPeriod(Duration retentionPeriod) {
+        if (retentionPeriod == null || retentionPeriod.isZero() || retentionPeriod.isNegative()) {
+            throw new IllegalArgumentException("retentionPeriod는 0보다 커야 합니다.");
+        }
+    }
+
     public record RetentionResult(int deletedNotificationCount, int deletedOutboxCount) {
+    }
+
+    public record RetentionBacklog(
+            long remainingNotificationCount,
+            LocalDateTime oldestRequestedAt,
+            Duration oldestOverdue
+    ) {
+        public static RetentionBacklog empty() {
+            return new RetentionBacklog(0, null, Duration.ZERO);
+        }
     }
 }
