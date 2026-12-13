@@ -17,12 +17,16 @@ import com.example.domain.notification.entity.NotificationStatus;
 import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Optional;
+import java.util.TimeZone;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -30,6 +34,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class NotificationServiceTest {
 
     private static final String PROCESSING_ATTEMPT_ID = "attempt-a";
+    private static final ZoneId SEOUL_ZONE = ZoneId.of("Asia/Seoul");
+    private static final Clock FIXED_SEOUL_CLOCK = Clock.fixed(Instant.parse("2026-12-04T15:30:00Z"), SEOUL_ZONE);
+    private static final LocalDateTime REQUESTED_AT = LocalDateTime.of(2026, 12, 5, 0, 30);
 
     @Mock
     private NotificationRepository notificationRepository;
@@ -46,8 +53,19 @@ class NotificationServiceTest {
     @Mock
     private NotificationResultService notificationResultService;
 
-    @InjectMocks
     private NotificationService notificationService;
+
+    @BeforeEach
+    void setUp() {
+        notificationService = new NotificationService(
+                notificationRepository,
+                notificationOutboxService,
+                notificationSender,
+                notificationClaimService,
+                notificationResultService,
+                FIXED_SEOUL_CLOCK
+        );
+    }
 
     @Test
     void 알림_발송_요청을_등록할_수_있다() {
@@ -59,9 +77,26 @@ class NotificationServiceTest {
 
         assertThat(result.requestId()).isEqualTo(command.requestId());
         assertThat(result.status()).isEqualTo(NotificationStatus.PENDING);
-        assertThat(result.requestedAt()).isNotNull();
+        assertThat(result.requestedAt()).isEqualTo(REQUESTED_AT);
         verify(notificationRepository).save(any(Notification.class));
         verify(notificationOutboxService).append(command.requestId());
+    }
+
+    @Test
+    void JVM_기본_시간대가_UTC여도_한국_시간을_기준으로_알림을_등록한다() {
+        TimeZone originalTimeZone = TimeZone.getDefault();
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"));
+            RegisterNotificationCommand command = createCommand("utc-server-request");
+            when(notificationRepository.findByRequestId(command.requestId())).thenReturn(Optional.empty());
+            when(notificationRepository.save(any(Notification.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+            NotificationResult result = notificationService.register(command);
+
+            assertThat(result.requestedAt()).isEqualTo(REQUESTED_AT);
+        } finally {
+            TimeZone.setDefault(originalTimeZone);
+        }
     }
 
     @Test
