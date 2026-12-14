@@ -54,6 +54,7 @@
 ### 외부 API에 대한 가정
 
 - Mock Send API의 `2xx`와 응답 본문 `result=SUCCESS`, 동일한 `requestId`를 확인한 시점을 발송 성공으로 간주합니다.
+- 외부 제공자는 `Idempotency-Key`를 지원하며, 애플리케이션은 `requestId`를 키로 전달합니다. 같은 키와 payload의 재호출은 최초 발송 결과를 반환하고 실제 발송을 반복하지 않습니다.
 - 외부 API는 별도의 결과 조회 API나 Webhook을 제공하지 않는다고 가정합니다.
 - 연결 실패는 외부 서버가 요청을 받지 못한 것으로 보고 재시도합니다.
 - read timeout은 외부 서버가 요청을 처리했는지 알 수 없으므로 자동 재시도하지 않고 `DELIVERY_UNKNOWN`으로 남깁니다. 중복 발송보다 운영자 확인을 우선한 선택입니다.
@@ -82,9 +83,9 @@
 ### 3. 외부 발송
 
 1. Consumer가 이벤트의 `requestId`로 알림을 조건부 선점합니다.
-2. 선점 트랜잭션을 종료한 뒤 Mock Send API를 호출합니다.
-3. 외부 응답을 성공, 재시도 가능, 영구 실패, 결과 불명으로 분류합니다.
-4. 분류 결과를 별도 트랜잭션으로 DB에 반영합니다.
+2. 선점 트랜잭션을 종료한 뒤 토큰 버킷의 초당 호출량과 Semaphore의 동시 호출 상한을 통과할 때까지 Consumer 스레드에서 기다립니다.
+3. `Idempotency-Key: {requestId}` 헤더로 Mock Send API를 호출합니다.
+4. 외부 응답을 성공, 재시도 가능, 영구 실패, 결과 불명으로 분류하고 별도 트랜잭션으로 DB에 반영합니다.
 5. 재시도가 필요하면 Kafka Retry Topic을 사용하거나, `Retry-After` 스케줄러가 Outbox를 다시 발행 대기 상태로 전환합니다.
 
 ## 알림 발송을 끝까지 추적하는 방법
@@ -195,9 +196,9 @@ Consumer가 `PROCESSING`을 저장한 뒤 프로세스가 종료되면 해당 �
 
 복구할 때는 기존 `processingAttemptId`를 제거하고, 재선점 시 새로운 ID를 저장합니다. 이 식별자는 오래된 결과가 현재 처리 상태를 덮는 것을 방지하지만 이미 실행된 외부 API 호출을 취소하지는 못합니다.
 
-외부 API 성공 직후 애플리케이션이 종료되면 DB에는 성공이 반영되지 않을 수 있습니다. 이 경우 외부 API가 `requestId` 기반 멱등성을 지원해야 완전한 중복 방지가 가능합니다. 현재 Mock API 계약에는 그 보장이 명시되어 있지 않아 프로젝트가 단독으로 exactly-once 발송을 보장한다고 주장하지 않습니다.
+외부 API 성공 직후 애플리케이션이 종료되면 DB에는 성공이 반영되지 않을 수 있습니다. 복구 후 다시 호출하더라도 같은 `requestId`가 제공자 멱등키로 전달되므로 Mock API는 최초 성공 결과를 재사용하고 실제 발송은 한 번만 수행합니다. 같은 키에 다른 payload가 오면 `409`로 거부합니다.
 
-현재는 알림 누락의 영향을 중복 발송보다 크게 보아, 처리 제한시간을 초과한 `PROCESSING` 알림을 `RETRY_WAIT`으로 전환해 자동 재발송합니다. 따라서 외부 API 성공 후 DB 반영 전에 프로세스가 종료되면 중복 발송이 발생할 수 있습니다. 실제 운영에서는 알림 유형별로 중복과 누락의 영향을 협의해 정책을 결정하고, 중복 영향이 큰 알림은 `DELIVERY_UNKNOWN`으로 전환해 자동 재발송을 보류합니다. 장기적으로는 외부 API의 `requestId` 기반 멱등성 또는 발송 결과 조회 기능을 통해 이 불확실성을 해소하려 했습니다.
+이 보장은 멱등키 결과를 보존하는 외부 제공자와의 계약에 의존합니다. Mock API 재시작으로 메모리 캐시가 사라지는 경우까지 보장하지 않으므로, 실제 제공자에서는 멱등키 보존 기간과 payload 충돌 정책을 계약으로 확인해야 합니다. 프로젝트 단독으로 외부 시스템까지 포함한 exactly-once를 주장하지는 않습니다.
 
 ### 오래된 알림 정리
 
@@ -390,6 +391,12 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 | `MOCK_SEND_BASE_URL` | `http://localhost:8081` | Mock Send API 주소 |
 | `MOCK_SEND_CONNECT_TIMEOUT` | `2s` | 연결 제한시간 |
 | `MOCK_SEND_READ_TIMEOUT` | `5s` | 응답 대기 제한시간 |
+| `NOTIFICATION_PROVIDER_REQUESTS_PER_SECOND` | `200` | 제공자 호출 토큰 버킷의 초당 보충량 |
+| `NOTIFICATION_PROVIDER_MAX_CONCURRENT_CALLS` | `30` | 제공자 동시 호출 및 최대 버스트 상한 |
+| `NOTIFICATION_KAFKA_LAG_ENABLED` | `true` | 메인 알림 토픽 Consumer lag 관측 활성화 |
+| `NOTIFICATION_KAFKA_LAG_WARNING_THRESHOLD` | `1000` | 전체 lag 경고 전환 기준 |
+| `NOTIFICATION_KAFKA_LAG_CRITICAL_THRESHOLD` | `5000` | 전체 lag 위험 전환 기준 |
+| `NOTIFICATION_KAFKA_LAG_CHECK_INTERVAL` | `10s` | Consumer lag 측정 간격 |
 | `NOTIFICATION_RETRY_MAX_COUNT` | `3` | 외부 발송 최대 재시도 횟수 |
 | `NOTIFICATION_RETRY_DELAYS` | `1s,5s,15s` | 재시도 간격 |
 | `NOTIFICATION_OUTBOX_FIXED_DELAY` | `100ms` | Outbox 폴링 간격 |
@@ -404,6 +411,8 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 | `NOTIFICATION_RETENTION_BATCH_SIZE` | `1000` | 한 배치에서 삭제할 최대 알림 수 |
 | `NOTIFICATION_RETENTION_MAX_BATCHES_PER_RUN` | `10` | 한 번의 스케줄 실행에서 처리할 최대 배치 수 |
 | `MYSQL_POOL_MAX_SIZE` | `30` | MySQL Hikari 최대 풀 크기 |
+
+Actuator의 `/actuator/metrics`에서 `notification.provider.calls.active`, `notification.provider.calls.waiting`, `notification.kafka.consumer.lag.total`, `notification.kafka.consumer.lag.max`, `notification.kafka.consumer.lag.state`를 조회할 수 있습니다. lag 상태는 관측 불가 `-1`, 정상 `0`, 경고 `1`, 위험 `2`이며 임계치가 바뀌는 순간 로그와 `notification.kafka.consumer.lag.threshold.transitions` 카운터를 남깁니다. 경고·위험 로그를 운영 알림 시스템에 연결하면 적체 대응 신호로 사용할 수 있습니다.
 
 ## 테스트와 성능 검증
 
@@ -454,7 +463,9 @@ RATE=200 DURATION=30s TOTAL_REQUESTS=6000 MAX_WAIT_SECONDS=300 \
 
 대량 종단 측정은 k6로 고유한 이메일 알림을 등록한 뒤 MySQL의 상태 집계만 주기적으로 확인하므로, 요청별 상태 API 폴링 부하가 발송 처리량에 섞이지 않습니다. 모든 알림이 종료 상태가 되면 저장된 `requested_at`, `sent_at`으로 발송 성공 건수, 전체 배치 완료 시간, 등록 종료 후 적체 해소 시간, 초당 발송 완료량과 p50·p95·p99 지연을 출력합니다. Mock API의 `/health` 응답에는 측정 당시의 지연·실패 설정이 포함됩니다.
 
-외부 발송 응답을 50ms로 고정한 로컬 측정에서, Consumer 3개는 이메일 알림 6,000건을 발송하는 데 `137.251초`가 걸렸습니다. 토픽 파티션과 Consumer를 30개로 확장하고 DB 풀을 60개로 조정하자 처리량은 `43.716 → 199.879건/초`, 전체 완료 시간은 `137.251 → 30.018초`, 접수부터 발송까지의 p95는 `99.012 → 2.169초`로 개선됐습니다. 접수 API는 실패·드롭 0건을 유지했지만 p95가 `32.12 → 154.59ms`로 증가한 트레이드오프도 함께 확인했습니다. 측정 조건과 해석은 [알림 접수부터 발송까지 종단 성능 측정](./performance/results/delivery-throughput-benchmark.md)에 정리했습니다.
+외부 발송 응답을 50ms로 고정한 로컬 측정에서, Consumer 3개는 이메일 알림 6,000건을 발송하는 데 `137.251초`가 걸렸습니다. 토픽 파티션과 Consumer를 30개로 확장하고 DB 풀을 60개로 조정하자 처리량은 `43.716 → 199.879건/초`, 전체 완료 시간은 `137.251 → 30.018초`, 접수부터 발송까지의 p95는 `99.012 → 2.169초`로 개선됐습니다.
+
+제공자 한도 200 RPS·동시 호출 30개와 lag 관측을 적용한 동일 조건 재측정에서는 처리량 `190.485건/초`, 전체 완료 `31.499초`, 접수→발송 p95 `2.572초`였습니다. 6,000건 모두 DB `SENT`와 제공자 고유 발송 6,000건으로 일치했고 실패·드롭·멱등 재생은 0건이었습니다. 보호 장치로 처리량이 4.7% 감소했지만 초기 구성 대비 4.36배를 유지했습니다. 측정 조건과 해석은 [알림 접수부터 발송까지 종단 성능 측정](./performance/results/delivery-throughput-benchmark.md)에 정리했습니다.
 
 측정 범위, 병목 가설, 코드 변경, 1,000 RPS 한계 실험과 해석은 [알림 발송 API 성능 개선 과정](./docs/알림발송_API_성능개선과정.md)을 참고해 주세요.
 
@@ -530,15 +541,15 @@ Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에
 - 외부 시스템까지 포함한 exactly-once 발송은 보장하지 않습니다.
 - `DELIVERY_UNKNOWN`을 자동 판정할 외부 결과 조회 API나 Webhook은 구현하지 않았습니다.
 - `DEAD` 발생 시 담당자에게 보내는 운영 알림과 관리 UI는 구현하지 않았습니다.
-- Circuit Breaker와 외부 API 처리량에 맞춘 Rate Limiter는 적용하지 않았습니다.
-- 성능 결과는 로컬 단일 환경의 단기 테스트이며 장시간 soak test와 CPU·GC·Kafka lag 관측은 추가로 필요합니다.
+- Circuit Breaker는 적용하지 않았습니다.
+- 성능 결과는 로컬 단일 환경의 단기 테스트이며 장시간 soak test와 CPU·GC 관측은 추가로 필요합니다.
 - `requestId`당 하나의 Outbox 행을 재사용하므로 재발행할 때 이전 발행 시도 횟수와 완료 시각이 초기화됩니다. 발행 이력을 감사 목적으로 보존하려면 발행 시도별 Outbox 행 또는 별도 이력 테이블이 필요합니다.
 
 ### 실제 운영 환경이라면 추가할 것
 
-- 외부 API의 `requestId` 멱등성 계약 또는 발송 결과 조회 API
-- Prometheus/Grafana 기반 API p95·p99, Hikari pool, Kafka lag, 재시도·DEAD 지표
-- Circuit Breaker, Rate Limiter, jitter가 포함된 backoff
+- 외부 API의 멱등키 보존 기간 계약과 발송 결과 조회 API
+- Prometheus/Grafana 기반 API p95·p99, Hikari pool, Kafka lag, 재시도·DEAD 대시보드와 경보 연동
+- Circuit Breaker와 jitter가 포함된 backoff
 - 개인정보 마스킹과 법적 요구사항별 보관 기간 세분화
 - 다중 정리 Worker 환경의 `SKIP LOCKED` 선점과 삭제 처리량 모니터링
 - DEAD 운영 알림, 원인별 필터와 수동 재처리 감사 로그
