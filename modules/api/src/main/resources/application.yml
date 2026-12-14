@@ -30,15 +30,31 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
 
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+
 notification:
   kafka:
     partitions: ${NOTIFICATION_KAFKA_PARTITIONS:3}
+    lag:
+      enabled: ${NOTIFICATION_KAFKA_LAG_ENABLED:true}
+      warning-threshold: ${NOTIFICATION_KAFKA_LAG_WARNING_THRESHOLD:1000}
+      critical-threshold: ${NOTIFICATION_KAFKA_LAG_CRITICAL_THRESHOLD:5000}
+      request-timeout: ${NOTIFICATION_KAFKA_LAG_REQUEST_TIMEOUT:5s}
+      check-interval: ${NOTIFICATION_KAFKA_LAG_CHECK_INTERVAL:10s}
+      initial-delay: ${NOTIFICATION_KAFKA_LAG_INITIAL_DELAY:10s}
   worker:
     enabled: ${NOTIFICATION_WORKER_ENABLED:true}
   sender:
     base-url: ${MOCK_SEND_BASE_URL:http://localhost:8081}
     connect-timeout: ${MOCK_SEND_CONNECT_TIMEOUT:2s}
     read-timeout: ${MOCK_SEND_READ_TIMEOUT:5s}
+    limit:
+      requests-per-second: ${NOTIFICATION_PROVIDER_REQUESTS_PER_SECOND:200}
+      max-concurrent-calls: ${NOTIFICATION_PROVIDER_MAX_CONCURRENT_CALLS:30}
   retry:
     max-count: ${NOTIFICATION_RETRY_MAX_COUNT:3}
     delays: ${NOTIFICATION_RETRY_DELAYS:1s,5s,15s}

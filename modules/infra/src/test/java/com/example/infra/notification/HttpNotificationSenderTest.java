@@ -2,6 +2,7 @@ package com.example.infra.notification;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
@@ -10,6 +11,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import com.example.domain.notification.application.port.out.NotificationSendResult;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
+import com.example.infra.config.NotificationProviderLimitProperties;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.net.ConnectException;
 import java.time.Clock;
 import java.time.Duration;
@@ -41,7 +44,11 @@ class HttpNotificationSenderTest {
     void setUp() {
         RestClient.Builder restClientBuilder = RestClient.builder().baseUrl("http://localhost:8081");
         mockServer = MockRestServiceServer.bindTo(restClientBuilder).build();
-        notificationSender = new HttpNotificationSender(restClientBuilder.build(), CLOCK);
+        ProviderCallGate providerCallGate = new ProviderCallGate(
+                new NotificationProviderLimitProperties(1_000, 10),
+                new SimpleMeterRegistry()
+        );
+        notificationSender = new HttpNotificationSender(restClientBuilder.build(), providerCallGate, CLOCK);
     }
 
     @Test
@@ -49,6 +56,7 @@ class HttpNotificationSenderTest {
         Notification notification = createNotification();
         mockServer.expect(requestTo("http://localhost:8081/mock/send"))
                 .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Idempotency-Key", notification.getRequestId()))
                 .andExpect(content().contentType(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("""
                         {

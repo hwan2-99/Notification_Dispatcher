@@ -7,6 +7,9 @@ const failFirst = nonNegativeNumber(process.env.MOCK_FAIL_FIRST, 0);
 const failureStatus = statusCode(process.env.MOCK_FAILURE_STATUS, 500);
 const retryAfter = process.env.MOCK_RETRY_AFTER || '1';
 const attempts = new Map();
+const completedDeliveries = new Map();
+let providerCallCount = 0;
+let idempotencyReplayCount = 0;
 
 const server = http.createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/health') {
@@ -16,6 +19,18 @@ const server = http.createServer(async (request, response) => {
       failFirst,
       failureStatus,
       retryAfter,
+      providerCallCount,
+      uniqueDeliveryCount: completedDeliveries.size,
+      idempotencyReplayCount,
+    });
+    return;
+  }
+
+  if (request.method === 'GET' && request.url === '/metrics') {
+    sendJson(response, 200, {
+      providerCallCount,
+      uniqueDeliveryCount: completedDeliveries.size,
+      idempotencyReplayCount,
     });
     return;
   }
@@ -32,9 +47,28 @@ const server = http.createServer(async (request, response) => {
       sendJson(response, 400, { message: 'requestId is required' });
       return;
     }
+    const idempotencyKey = request.headers['idempotency-key'];
+    if (idempotencyKey !== requestId) {
+      sendJson(response, 400, { message: 'Idempotency-Key must match requestId' });
+      return;
+    }
 
-    const currentAttempt = (attempts.get(requestId) || 0) + 1;
-    attempts.set(requestId, currentAttempt);
+    providerCallCount += 1;
+    const fingerprint = JSON.stringify(payload);
+    const completedDelivery = completedDeliveries.get(idempotencyKey);
+    if (completedDelivery) {
+      if (completedDelivery.fingerprint !== fingerprint) {
+        sendJson(response, 409, { message: 'Idempotency-Key payload conflict', requestId });
+        return;
+      }
+      idempotencyReplayCount += 1;
+      response.setHeader('Idempotency-Replayed', 'true');
+      sendJson(response, 200, completedDelivery.response);
+      return;
+    }
+
+    const currentAttempt = (attempts.get(idempotencyKey) || 0) + 1;
+    attempts.set(idempotencyKey, currentAttempt);
     await delay(delayMillis);
 
     if (currentAttempt <= failFirst) {
@@ -48,14 +82,16 @@ const server = http.createServer(async (request, response) => {
       return;
     }
 
-    attempts.delete(requestId);
-    sendJson(response, 200, {
+    attempts.delete(idempotencyKey);
+    const successResponse = {
       result: 'SUCCESS',
       requestId,
       channelType: payload.channelType,
       processedAt: new Date().toISOString(),
       latencyMs: delayMillis,
-    });
+    };
+    completedDeliveries.set(idempotencyKey, { fingerprint, response: successResponse });
+    sendJson(response, 200, successResponse);
   } catch (error) {
     sendJson(response, 400, { message: error.message });
   }

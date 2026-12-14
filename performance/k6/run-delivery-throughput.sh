@@ -15,6 +15,7 @@ MAX_WAIT_SECONDS="${MAX_WAIT_SECONDS:-300}"
 POLL_INTERVAL_SECONDS="${POLL_INTERVAL_SECONDS:-2}"
 RUN_ID="${RUN_ID:-delivery-$(date +%Y%m%d-%H%M%S)}"
 MOCK_HEALTH_URL="${MOCK_HEALTH_URL:-http://localhost:8081/health}"
+MOCK_METRICS_URL="${MOCK_METRICS_URL:-http://localhost:8081/metrics}"
 MYSQL_SERVICE="${MYSQL_SERVICE:-mysql}"
 MYSQL_DATABASE="${MYSQL_DATABASE:-notification_service}"
 MYSQL_USER="${MYSQL_USER:-root}"
@@ -69,6 +70,17 @@ read_counts() {
   "
 }
 
+read_mock_metrics() {
+  curl --fail --silent --show-error "${MOCK_METRICS_URL}" | node -e '
+    let input = "";
+    process.stdin.on("data", (chunk) => input += chunk);
+    process.stdin.on("end", () => {
+      const metrics = JSON.parse(input);
+      console.log(`${metrics.providerCallCount} ${metrics.uniqueDeliveryCount} ${metrics.idempotencyReplayCount}`);
+    });
+  '
+}
+
 if ! compose ps --status running "${MYSQL_SERVICE}" --quiet | grep -q .; then
   echo "MySQL service is not running. Start it with: docker compose up -d mysql" >&2
   exit 1
@@ -78,6 +90,7 @@ mock_configuration="$(curl --fail --silent --show-error "${MOCK_HEALTH_URL}")" |
   echo "Mock server is not healthy: ${MOCK_HEALTH_URL}" >&2
   exit 1
 }
+read -r initial_provider_calls initial_unique_deliveries initial_replays <<< "$(read_mock_metrics)"
 
 existing_count="$(mysql_query "SELECT COUNT(*) FROM notifications WHERE requester_id = '${RUN_ID}';")"
 if (( existing_count > 0 )); then
@@ -185,8 +198,19 @@ mysql_query "
   SELECT 'max_ms', ROUND(MAX(latency_ms), 3) FROM ranked;
 "
 
+read -r final_provider_calls final_unique_deliveries final_replays <<< "$(read_mock_metrics)"
+echo
+echo "Provider idempotency"
+echo "provider_calls=$((final_provider_calls - initial_provider_calls))"
+echo "unique_deliveries=$((final_unique_deliveries - initial_unique_deliveries))"
+echo "idempotency_replays=$((final_replays - initial_replays))"
+
 if (( in_flight > 0 )); then
   echo "Delivery did not finish within ${MAX_WAIT_SECONDS}s." >&2
+  exit 1
+fi
+if (( final_unique_deliveries - initial_unique_deliveries != sent )); then
+  echo "Provider unique delivery count does not match SENT count." >&2
   exit 1
 fi
 if (( k6_exit_code != 0 )); then

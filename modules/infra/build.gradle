@@ -8,6 +8,7 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-aspectj'
 	implementation 'org.springframework:spring-web'
 	implementation 'com.fasterxml.jackson.core:jackson-databind'
+	implementation 'io.micrometer:micrometer-core'
 
 	runtimeOnly 'com.h2database:h2'
 	runtimeOnly 'com.mysql:mysql-connector-j'

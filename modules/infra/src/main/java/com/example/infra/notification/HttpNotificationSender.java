@@ -31,15 +31,17 @@ import org.springframework.web.client.RestClientResponseException;
 public class HttpNotificationSender implements NotificationSender {
 
     private final RestClient notificationSenderRestClient;
+    private final ProviderCallGate providerCallGate;
     private final Clock clock;
 
     @Autowired
-    public HttpNotificationSender(RestClient notificationSenderRestClient) {
-        this(notificationSenderRestClient, Clock.systemUTC());
+    public HttpNotificationSender(RestClient notificationSenderRestClient, ProviderCallGate providerCallGate) {
+        this(notificationSenderRestClient, providerCallGate, Clock.systemUTC());
     }
 
-    HttpNotificationSender(RestClient notificationSenderRestClient, Clock clock) {
+    HttpNotificationSender(RestClient notificationSenderRestClient, ProviderCallGate providerCallGate, Clock clock) {
         this.notificationSenderRestClient = notificationSenderRestClient;
+        this.providerCallGate = providerCallGate;
         this.clock = clock;
     }
 
@@ -47,9 +49,10 @@ public class HttpNotificationSender implements NotificationSender {
     public NotificationSendResult send(Notification notification) {
         long startedAt = System.nanoTime();
 
-        try {
+        try (ProviderCallGate.Permit ignored = providerCallGate.acquire()) {
             ResponseEntity<MockSendResponse> responseEntity = notificationSenderRestClient.post()
                     .uri("/mock/send")
+                    .header("Idempotency-Key", notification.getRequestId())
                     .body(MockSendRequest.from(notification))
                     .retrieve()
                     .toEntity(MockSendResponse.class);
@@ -62,6 +65,11 @@ public class HttpNotificationSender implements NotificationSender {
             }
             log.debug("Mock 알림 발송 성공. requestId={}, channel={}, httpStatus={}, elapsedMs={}", notification.getRequestId(), notification.getChannel(), statusCode, elapsedMillis(startedAt));
             return NotificationSendResult.success(statusCode);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            String errorMessage = "외부 제공자 호출 제한 대기 중 작업이 중단되었습니다.";
+            log.warn("Mock 알림 발송 호출 대기 중단. requestId={}, channel={}, elapsedMs={}", notification.getRequestId(), notification.getChannel(), elapsedMillis(startedAt));
+            return NotificationSendResult.retryableFailure(null, errorMessage);
         } catch (RestClientResponseException exception) {
             int statusCode = exception.getStatusCode().value();
             String errorMessage = buildHttpErrorMessage(exception);

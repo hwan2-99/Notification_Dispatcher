@@ -9,7 +9,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableConfigurationProperties({
         NotificationRecoveryProperties.class,
         NotificationRetryDispatchProperties.class,
-        NotificationRetentionProperties.class
+        NotificationRetentionProperties.class,
+        NotificationProviderLimitProperties.class,
+        NotificationKafkaLagProperties.class
 })
 public class NotificationRecoveryConfig {
 }

@@ -23,6 +23,9 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.Optional;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.TimeZone;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -238,6 +241,35 @@ class NotificationServiceTest {
         verify(notificationResultService).complete(event.requestId(), PROCESSING_ATTEMPT_ID, sendResult);
     }
 
+    @Test
+    void 외부_발송_성공_후_SENT_저장_전에_종료돼도_requestId_멱등키로_중복_발송하지_않는다() {
+        Notification processingNotification = restoreNotification(NotificationStatus.PROCESSING, null);
+        NotificationEvent event = new NotificationEvent(processingNotification.getRequestId());
+        NotificationSendResult sendResult = NotificationSendResult.success(200);
+        Set<String> providerDeliveries = new HashSet<>();
+        AtomicInteger providerCalls = new AtomicInteger();
+        when(notificationClaimService.claim(event.requestId()))
+                .thenReturn(Optional.of(new ClaimedNotification(processingNotification, "attempt-before-shutdown")))
+                .thenReturn(Optional.of(new ClaimedNotification(processingNotification, "attempt-after-recovery")));
+        when(notificationSender.send(processingNotification)).thenAnswer(invocation -> {
+            providerCalls.incrementAndGet();
+            providerDeliveries.add(processingNotification.getRequestId());
+            return sendResult;
+        });
+        when(notificationResultService.complete(event.requestId(), "attempt-before-shutdown", sendResult))
+                .thenThrow(new SimulatedServerShutdownException());
+        when(notificationResultService.complete(event.requestId(), "attempt-after-recovery", sendResult))
+                .thenReturn(true);
+
+        assertThatThrownBy(() -> notificationService.send(event))
+                .isInstanceOf(SimulatedServerShutdownException.class);
+        notificationService.send(event);
+
+        assertThat(providerCalls).hasValue(2);
+        assertThat(providerDeliveries).containsExactly(event.requestId());
+        verify(notificationResultService).complete(event.requestId(), "attempt-after-recovery", sendResult);
+    }
+
     private RegisterNotificationCommand createCommand(String requestId) {
         return new RegisterNotificationCommand(requestId, "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.");
     }
@@ -248,5 +280,8 @@ class NotificationServiceTest {
 
     private ClaimedNotification claimed(Notification notification) {
         return new ClaimedNotification(notification, PROCESSING_ATTEMPT_ID);
+    }
+
+    private static class SimulatedServerShutdownException extends RuntimeException {
     }
 }
