@@ -31,6 +31,8 @@ spring:
       port: ${REDIS_PORT:6379}
 
 notification:
+  kafka:
+    partitions: ${NOTIFICATION_KAFKA_PARTITIONS:3}
   worker:
     enabled: ${NOTIFICATION_WORKER_ENABLED:true}
   sender:

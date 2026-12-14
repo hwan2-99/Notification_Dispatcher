@@ -385,6 +385,7 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka broker |
 | `KAFKA_CONSUMER_GROUP` | `notification-service` | Consumer group |
 | `KAFKA_CONSUMER_CONCURRENCY` | `3` | Consumer 동시성, 기본 파티션 수와 동일 |
+| `NOTIFICATION_KAFKA_PARTITIONS` | `3` | 메인·재시도·DLT 알림 토픽 파티션 수 |
 | `REDIS_HOST` / `REDIS_PORT` | `localhost` / `6379` | Redis 연결 |
 | `MOCK_SEND_BASE_URL` | `http://localhost:8081` | Mock Send API 주소 |
 | `MOCK_SEND_CONNECT_TIMEOUT` | `2s` | 연결 제한시간 |
@@ -453,7 +454,7 @@ RATE=200 DURATION=30s TOTAL_REQUESTS=6000 MAX_WAIT_SECONDS=300 \
 
 대량 종단 측정은 k6로 고유한 이메일 알림을 등록한 뒤 MySQL의 상태 집계만 주기적으로 확인하므로, 요청별 상태 API 폴링 부하가 발송 처리량에 섞이지 않습니다. 모든 알림이 종료 상태가 되면 저장된 `requested_at`, `sent_at`으로 발송 성공 건수, 전체 배치 완료 시간, 등록 종료 후 적체 해소 시간, 초당 발송 완료량과 p50·p95·p99 지연을 출력합니다. Mock API의 `/health` 응답에는 측정 당시의 지연·실패 설정이 포함됩니다.
 
-외부 발송 응답을 50ms로 고정하고 Consumer 3개로 실행한 로컬 측정에서는 이메일 알림 6,000건을 모두 발송하는 데 `137.251초`가 걸렸습니다. 실제 발송 처리량은 `43.716건/초`, 접수부터 발송까지의 p95는 `99.012초`였습니다. 접수 API의 p95 `32.12ms`와 실제 발송 지연을 구분한 조건·결과·해석은 [알림 접수부터 발송까지 종단 성능 측정](./performance/results/delivery-throughput-benchmark.md)에 정리했습니다.
+외부 발송 응답을 50ms로 고정한 로컬 측정에서, Consumer 3개는 이메일 알림 6,000건을 발송하는 데 `137.251초`가 걸렸습니다. 토픽 파티션과 Consumer를 30개로 확장하고 DB 풀을 60개로 조정하자 처리량은 `43.716 → 199.879건/초`, 전체 완료 시간은 `137.251 → 30.018초`, 접수부터 발송까지의 p95는 `99.012 → 2.169초`로 개선됐습니다. 접수 API는 실패·드롭 0건을 유지했지만 p95가 `32.12 → 154.59ms`로 증가한 트레이드오프도 함께 확인했습니다. 측정 조건과 해석은 [알림 접수부터 발송까지 종단 성능 측정](./performance/results/delivery-throughput-benchmark.md)에 정리했습니다.
 
 측정 범위, 병목 가설, 코드 변경, 1,000 RPS 한계 실험과 해석은 [알림 발송 API 성능 개선 과정](./docs/알림발송_API_성능개선과정.md)을 참고해 주세요.
 

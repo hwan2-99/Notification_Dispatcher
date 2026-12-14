@@ -33,7 +33,7 @@ public class KafkaNotificationConsumer {
             retryTopicSuffix = ".retry",
             dltTopicSuffix = ".dlt",
             dltStrategy = DltStrategy.FAIL_ON_ERROR,
-            numPartitions = "3",
+            numPartitions = "${notification.kafka.partitions:3}",
             replicationFactor = "1"
     )
     @KafkaListener(topics = KafkaConfig.NOTIFICATION_REQUESTED_TOPIC)
