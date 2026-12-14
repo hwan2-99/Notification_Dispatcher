@@ -2,9 +2,13 @@ package com.example.infra.persistence.notification;
 
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationStatus;
+import com.example.domain.notification.application.NotificationCursor;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.Query;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +21,15 @@ import org.springframework.stereotype.Repository;
 public class NotificationRepositoryAdapter implements
         com.example.domain.notification.application.port.out.NotificationRepository {
 
+    private static final List<NotificationStatus> TERMINAL_STATUSES = List.of(
+            NotificationStatus.SENT,
+            NotificationStatus.FAILED,
+            NotificationStatus.DELIVERY_UNKNOWN,
+            NotificationStatus.DEAD
+    );
+
     private final NotificationRepository notificationJpaRepository;
+    private final EntityManager entityManager;
 
     @Override
     public Notification save(Notification notification) {
@@ -71,6 +83,115 @@ public class NotificationRepositoryAdapter implements
         return notificationJpaRepository.findAllByStatus(status, PageRequest.of(page, size)).stream()
                 .map(NotificationEntity::toDomain)
                 .toList();
+    }
+
+    @Override
+    public List<Notification> findRecentByRequester(
+            String requesterId,
+            LocalDateTime from,
+            LocalDateTime toExclusive,
+            List<NotificationStatus> statuses,
+            NotificationCursor cursor,
+            int limit
+    ) {
+        PageRequest pageRequest = PageRequest.of(0, limit);
+        List<NotificationEntity> entities;
+        if (statuses.isEmpty()) {
+            entities = cursor == null
+                    ? notificationJpaRepository.findFirstRecentPage(requesterId, from, toExclusive, pageRequest)
+                    : notificationJpaRepository.findNextRecentPage(requesterId, from, toExclusive, cursor.lastRequestedAt(), cursor.lastId(), pageRequest);
+        } else {
+            if (statuses.size() == 1) {
+                entities = cursor == null
+                        ? notificationJpaRepository.findFirstRecentPageByStatuses(requesterId, from, toExclusive, statuses, pageRequest)
+                        : notificationJpaRepository.findNextRecentPageByStatuses(requesterId, from, toExclusive, statuses, cursor.lastRequestedAt(), cursor.lastId(), pageRequest);
+            } else {
+                entities = findRecentByMultipleStatuses(requesterId, from, toExclusive, statuses, cursor, limit);
+            }
+        }
+        return entities.stream().map(NotificationEntity::toDomain).toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<NotificationEntity> findRecentByMultipleStatuses(
+            String requesterId,
+            LocalDateTime from,
+            LocalDateTime toExclusive,
+            List<NotificationStatus> statuses,
+            NotificationCursor cursor,
+            int limit
+    ) {
+        String cursorCondition = cursor == null ? "" : """
+                  and (
+                        notification.requested_at < :cursorRequestedAt
+                        or (
+                            notification.requested_at = :cursorRequestedAt
+                            and notification.id < :cursorId
+                        )
+                      )
+                """;
+        List<String> statusPages = new ArrayList<>();
+        for (int index = 0; index < statuses.size(); index++) {
+            statusPages.add("""
+                    select status_page_%1$d.*
+                    from (
+                        select notification.*
+                        from notifications notification
+                        where notification.requester_id = :requesterId
+                          and notification.requested_at >= :from
+                          and notification.requested_at < :toExclusive
+                          and notification.status = :status%1$d
+                    %2$s
+                        order by notification.requested_at desc, notification.id desc
+                        limit :branchLimit
+                    ) status_page_%1$d
+                    """.formatted(index, cursorCondition));
+        }
+
+        String sql = """
+                select status_pages.*
+                from (
+                %s
+                ) status_pages
+                order by status_pages.requested_at desc, status_pages.id desc
+                limit :resultLimit
+                """.formatted(String.join("\nunion all\n", statusPages));
+        Query query = entityManager.createNativeQuery(sql, NotificationEntity.class)
+                .setParameter("requesterId", requesterId)
+                .setParameter("from", from)
+                .setParameter("toExclusive", toExclusive)
+                .setParameter("branchLimit", limit)
+                .setParameter("resultLimit", limit);
+        if (cursor != null) {
+            query.setParameter("cursorRequestedAt", cursor.lastRequestedAt());
+            query.setParameter("cursorId", cursor.lastId());
+        }
+        for (int index = 0; index < statuses.size(); index++) {
+            query.setParameter("status" + index, statuses.get(index).name());
+        }
+        return query.getResultList();
+    }
+
+    @Override
+    public List<String> findPurgeableRequestIds(LocalDateTime cutoff, int limit) {
+        return notificationJpaRepository.findPurgeable(TERMINAL_STATUSES, cutoff, PageRequest.of(0, limit)).stream()
+                .map(NotificationEntity::getRequestId)
+                .toList();
+    }
+
+    @Override
+    public int deletePurgeableByRequestIds(List<String> requestIds, LocalDateTime cutoff) {
+        return notificationJpaRepository.deletePurgeableByRequestIds(requestIds, TERMINAL_STATUSES, cutoff);
+    }
+
+    @Override
+    public long countPurgeable(LocalDateTime cutoff) {
+        return notificationJpaRepository.countPurgeable(TERMINAL_STATUSES, cutoff);
+    }
+
+    @Override
+    public Optional<LocalDateTime> findOldestPurgeableRequestedAt(LocalDateTime cutoff) {
+        return notificationJpaRepository.findOldestPurgeableRequestedAt(TERMINAL_STATUSES, cutoff);
     }
 
     @Override

@@ -27,6 +27,7 @@ export function requestId(testRunId, iteration) {
 export function notificationPayload(id) {
   return JSON.stringify({
     requestId: id,
+    requesterId: 'k6-requester',
     recipient: `${id}@example.com`,
     channel: 'EMAIL',
     title: 'k6 performance test',

@@ -141,6 +141,6 @@ class NotificationResultServiceTest {
     }
 
     private Notification createProcessingNotification(int retryCount) {
-        return Notification.restore(1L, REQUEST_ID, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PROCESSING, LocalDateTime.of(2026, 11, 3, 11, 0), null, retryCount, retryCount > 0 ? "이전 실패" : null, retryCount > 0 ? LocalDateTime.of(2026, 11, 3, 11, 30) : null, null, LocalDateTime.of(2026, 11, 3, 11, 31), PROCESSING_ATTEMPT_ID, false);
+        return Notification.restore(1L, REQUEST_ID, "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", NotificationStatus.PROCESSING, LocalDateTime.of(2026, 11, 3, 11, 0), null, retryCount, retryCount > 0 ? "이전 실패" : null, retryCount > 0 ? LocalDateTime.of(2026, 11, 3, 11, 30) : null, null, LocalDateTime.of(2026, 11, 3, 11, 31), PROCESSING_ATTEMPT_ID, false);
     }
 }

@@ -199,6 +199,15 @@ Consumer가 `PROCESSING`을 저장한 뒤 프로세스가 종료되면 해당 �
 
 현재는 알림 누락의 영향을 중복 발송보다 크게 보아, 처리 제한시간을 초과한 `PROCESSING` 알림을 `RETRY_WAIT`으로 전환해 자동 재발송합니다. 따라서 외부 API 성공 후 DB 반영 전에 프로세스가 종료되면 중복 발송이 발생할 수 있습니다. 실제 운영에서는 알림 유형별로 중복과 누락의 영향을 협의해 정책을 결정하고, 중복 영향이 큰 알림은 `DELIVERY_UNKNOWN`으로 전환해 자동 재발송을 보류합니다. 장기적으로는 외부 API의 `requestId` 기반 멱등성 또는 발송 결과 조회 기능을 통해 이 불확실성을 해소하려 했습니다.
 
+### 오래된 알림 정리
+
+- 기본 보관 기간은 90일이며 `requestedAt`이 기준 시각보다 오래된 종료 상태(`SENT`, `FAILED`, `DELIVERY_UNKNOWN`, `DEAD`)만 영구 삭제합니다.
+- 처리 중인 `PENDING`, `PROCESSING`, `RETRY_WAIT`은 보관 기간이 지나도 제외하고, 삭제 대상 알림과 연결된 Outbox를 같은 트랜잭션에서 먼저 삭제합니다.
+- 운영자의 명시적 선택 없이 데이터가 삭제되지 않도록 정리 스케줄러는 기본 비활성화합니다. 활성화하면 최초 1분 후부터 하루 간격으로 실행하고, 한 번에 1,000건씩 최대 10배치를 처리해 큰 삭제 트랜잭션을 피합니다.
+- 정리 실행마다 삭제 건수, 초당 삭제 처리량, 실행시간, 남은 삭제 대상 수, 가장 오래된 대상의 초과 보관 시간을 기록합니다.
+- 한 번의 실행에서 설정된 최대 삭제량을 모두 처리했는데 대상이 남으면 경고를 기록합니다. 이 상태가 반복되면 먼저 실행 간격을 줄이고, DB 지연과 잠금이 증가하지 않는 범위에서 배치 크기를 조정합니다.
+- 실행 간격과 배치 크기를 조정해도 남은 대상 수와 초과 보관 시간이 계속 증가하거나 삭제 작업이 온라인 트래픽에 영향을 주면 날짜 파티션 또는 기간별 테이블로 전환을 검토합니다.
+
 ## API
 
 ### 알림 등록
@@ -211,6 +220,7 @@ Content-Type: application/json
 ```json
 {
   "requestId": "order-1001-payment-completed",
+  "requesterId": "requester-1",
   "recipient": "user@example.com",
   "channel": "EMAIL",
   "title": "결제 완료",
@@ -221,6 +231,7 @@ Content-Type: application/json
 | 필드 | 필수 | 제약 |
 |---|---:|---|
 | `requestId` | O | 최대 100자 |
+| `requesterId` | O | 최대 100자 |
 | `recipient` | O | 최대 255자 |
 | `channel` | O | `EMAIL`, `SMS`, `PUSH` |
 | `title` | X | 최대 200자 |
@@ -235,6 +246,7 @@ Content-Type: application/json
   "data": {
     "id": 1,
     "requestId": "order-1001-payment-completed",
+    "requesterId": "requester-1",
     "recipient": "user@example.com",
     "channel": "EMAIL",
     "title": "결제 완료",
@@ -258,6 +270,19 @@ GET /notifications/requests/{requestId}
 ```
 
 등록 응답을 받지 못했거나 발송 진행 상태를 확인할 때 사용합니다.
+
+### 요청자별 최근 7일 내역 조회
+
+```http
+GET /requesters/{requesterId}/notifications?deliveryResult=SUCCESS&cursor={cursor}&size=20
+```
+
+- 최초 조회일을 포함한 최근 7일을 조회합니다. 예를 들어 기준일이 11월 30일이면 `11월 24일 00:00 이상, 12월 1일 00:00 미만`이 조회 범위입니다.
+- `requestedAt DESC, id DESC` 순서의 Cursor 기반 페이징을 사용하며 `size`는 기본 20, 최대 100입니다.
+- 응답의 `deliveryResult`는 내부 상태를 `PENDING`, `SUCCESS`, `FAILURE`, `UNKNOWN`으로 묶어 표현합니다.
+- 선택 항목인 `deliveryResult`를 전달하면 해당 결과만 조회하며, 생략하면 전체 결과를 조회합니다.
+- 다음 페이지는 같은 `deliveryResult`와 응답의 `nextCursor`를 전달합니다. 마지막 페이지는 `hasNext=false`, `nextCursor=null`입니다.
+- `(requester_id, requested_at, id)` 복합 인덱스로 요청자 조건, 최근 7일 범위, 최근순 정렬과 Cursor 탐색을 지원합니다.
 
 ### DEAD 알림 조회
 
@@ -339,6 +364,7 @@ curl -i -X POST http://localhost:8080/notifications \
   -H 'Content-Type: application/json' \
   -d '{
     "requestId":"order-1001-payment-completed",
+    "requesterId":"requester-1",
     "recipient":"user@example.com",
     "channel":"EMAIL",
     "title":"결제 완료",
@@ -370,6 +396,12 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 | `NOTIFICATION_OUTBOX_MAX_ATTEMPTS` | `10` | Kafka 발행 최대 시도 횟수 |
 | `NOTIFICATION_PROCESSING_TIMEOUT` | `30s` | 멈춘 발송 작업 복구 기준 |
 | `NOTIFICATION_WORKER_ENABLED` | `true` | Consumer와 백그라운드 Worker 활성화 |
+| `NOTIFICATION_RETENTION_ENABLED` | `false` | 90일 초과 종료 알림 정리 활성화 |
+| `NOTIFICATION_RETENTION_PERIOD` | `90d` | 종료 알림 보관 기간 |
+| `NOTIFICATION_RETENTION_FIXED_DELAY` | `1d` | 이전 정리 완료 후 다음 실행까지의 간격 |
+| `NOTIFICATION_RETENTION_INITIAL_DELAY` | `1m` | 애플리케이션 시작 후 최초 정리까지의 지연 |
+| `NOTIFICATION_RETENTION_BATCH_SIZE` | `1000` | 한 배치에서 삭제할 최대 알림 수 |
+| `NOTIFICATION_RETENTION_MAX_BATCHES_PER_RUN` | `10` | 한 번의 스케줄 실행에서 처리할 최대 배치 수 |
 | `MYSQL_POOL_MAX_SIZE` | `30` | MySQL Hikari 최대 풀 크기 |
 
 ## 테스트와 성능 검증
@@ -381,6 +413,21 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 ```
 
 도메인 상태 전이, 재시도 정책, 멱등성 AOP, HTTP 응답 분류, Kafka Producer/Consumer, Outbox 트랜잭션과 저장소, 복구 스케줄러, API 예외 응답을 단위·통합 테스트로 검증합니다.
+
+### 최근 7일 조회 실행 계획
+
+MySQL 8.4.13에 100,000건을 저장하고 요청자 한 명의 최근 7일 데이터 119건을 `LIMIT 21`로 조회했습니다. `(requester_id, requested_at, id)` 인덱스 추가 전후의 `EXPLAIN ANALYZE` 결과는 다음과 같습니다.
+
+| 조회 | 인덱스 적용 전 | 인덱스 적용 후 |
+|---|---|---|
+| 첫 페이지 | 전체 100,000행 스캔·정렬, 약 `33.2ms` | 역방향 Index Range Scan으로 21행 조회, 약 `0.11ms` |
+| Cursor 다음 페이지 | 전체 100,000행 스캔·정렬, 약 `32.8ms` | Cursor 범위 Index Range Scan으로 21행 조회, 약 `0.12ms` |
+
+인덱스 적용 후 별도 정렬 없이 요청자와 날짜 범위에서 바로 최근순으로 읽었습니다. 측정 시간은 로컬 단일 실행 결과이므로 절대 성능보다는 실행 계획과 조회 행 수의 변화를 판단 근거로 사용합니다. 재현 쿼리는 [`performance/mysql/notification-history-explain.sql`](./performance/mysql/notification-history-explain.sql)에 있습니다.
+
+Offset과 Cursor의 깊은 페이지 차이도 별도로 검증했습니다. 50만 건에서 앞의 20만 건을 지난 페이지를 조회했을 때, 인덱스 적용 후 Offset은 약 `262~318ms`가 걸렸고 Cursor는 Index Range Scan으로 20건만 읽어 약 `0.2~2.6ms`가 걸렸습니다. 실행 계획과 재현 방법은 [알림 조회 페이지네이션 성능 비교](./performance/results/notification-history-pagination-benchmark.md)에 정리했습니다.
+
+상태 비율을 성공 95%, 처리 중 4%, 실패 0.8%, 결과 불명 0.2%로 구성한 50만 건에서도 필터별 실행 계획을 비교했습니다. `(requester_id, status, requested_at, id)` 인덱스와 상태별 제한 조회를 함께 적용해, 여러 상태를 묶는 처리 중·실패 필터의 중간 결과를 첫 페이지와 Cursor 다음 페이지 모두 최대 40건으로 제한했습니다. 실패 조회는 첫 페이지 `4.58ms → 0.677ms`, 다음 페이지 `8.36ms → 0.671ms`로 감소했으며, 단일 상태 필터는 기존 조회를 유지했습니다. 재현 조건과 전체 결과는 [알림 내역 상태 필터 성능 비교](./performance/results/notification-history-status-filter-benchmark.md)에 정리했습니다.
 
 ### k6 시나리오
 
@@ -463,6 +510,12 @@ Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에
 
 발송 권한 선점, 외부 HTTP 호출, 결과 저장을 각각 분리했습니다. 외부 API가 느릴 때 DB 트랜잭션과 커넥션을 오래 점유하지 않기 위해서입니다. 그 대가로 선점 후 프로세스가 종료되는 중간 상태가 생길 수 있어 `processingStartedAt`과 복구 스케줄러가 필요합니다.
 
+### 아카이빙과 파티셔닝을 적용하지 않은 이유
+
+현재 요구사항에는 90일이 지난 알림을 감사 목적으로 장기 보관해야 한다는 조건이 없어 별도 저장소로 아카이빙하지 않고 종료 알림과 Outbox를 영구 삭제합니다. 법적 보존이나 통계 요구가 생기면 삭제 전에 Object Storage 또는 이력 전용 테이블로 옮기는 방식을 검토합니다.
+
+현재 데이터 규모에서는 복합 인덱스와 배치 삭제로 조회·정리 범위를 제한할 수 있어 파티셔닝을 적용하지 않았습니다. 데이터가 수천만 건 이상 누적되어 배치 삭제 비용이나 인덱스 크기가 운영 기준을 넘으면 `requested_at`의 월 단위 Range Partition을 후보로 검토합니다. MySQL 파티션 테이블의 Unique Key는 파티션 키를 포함해야 하므로 기존 `request_id` 유일성 보장과 스키마 변경 영향을 함께 검증해야 합니다.
+
 ### 현재 보장하지 않는 것
 
 - 외부 시스템까지 포함한 exactly-once 발송은 보장하지 않습니다.
@@ -477,6 +530,6 @@ Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에
 - 외부 API의 `requestId` 멱등성 계약 또는 발송 결과 조회 API
 - Prometheus/Grafana 기반 API p95·p99, Hikari pool, Kafka lag, 재시도·DEAD 지표
 - Circuit Breaker, Rate Limiter, jitter가 포함된 backoff
-- 개인정보 마스킹과 보관·파기 정책
-- Outbox 정리 정책과 다중 Worker 환경의 `SKIP LOCKED` 선점
+- 개인정보 마스킹과 법적 요구사항별 보관 기간 세분화
+- 다중 정리 Worker 환경의 `SKIP LOCKED` 선점과 삭제 처리량 모니터링
 - DEAD 운영 알림, 원인별 필터와 수동 재처리 감사 로그

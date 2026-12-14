@@ -28,4 +28,6 @@ public interface NotificationOutboxRepository {
     boolean markRetryWait(Long id, LocalDateTime processingStartedAt, String errorMessage, LocalDateTime nextAttemptAt, int maxAttempts);
 
     boolean markDead(Long id, LocalDateTime processingStartedAt, String errorMessage, int maxAttempts);
+
+    int deleteByRequestIds(List<String> requestIds);
 }

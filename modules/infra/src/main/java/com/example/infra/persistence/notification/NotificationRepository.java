@@ -127,6 +127,138 @@ public interface NotificationRepository extends JpaRepository<NotificationEntity
             Pageable pageable
     );
 
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.requesterId = :requesterId
+              and notification.notificationDate.requestedAt >= :from
+              and notification.notificationDate.requestedAt < :toExclusive
+            order by notification.notificationDate.requestedAt desc, notification.id desc
+            """)
+    List<NotificationEntity> findFirstRecentPage(
+            @Param("requesterId") String requesterId,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            Pageable pageable
+    );
+
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.requesterId = :requesterId
+              and notification.notificationDate.requestedAt >= :from
+              and notification.notificationDate.requestedAt < :toExclusive
+              and (
+                    notification.notificationDate.requestedAt < :cursorRequestedAt
+                    or (
+                        notification.notificationDate.requestedAt = :cursorRequestedAt
+                        and notification.id < :cursorId
+                    )
+                  )
+            order by notification.notificationDate.requestedAt desc, notification.id desc
+            """)
+    List<NotificationEntity> findNextRecentPage(
+            @Param("requesterId") String requesterId,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("cursorRequestedAt") LocalDateTime cursorRequestedAt,
+            @Param("cursorId") Long cursorId,
+            Pageable pageable
+    );
+
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.requesterId = :requesterId
+              and notification.notificationDate.requestedAt >= :from
+              and notification.notificationDate.requestedAt < :toExclusive
+              and notification.status in :statuses
+            order by notification.notificationDate.requestedAt desc, notification.id desc
+            """)
+    List<NotificationEntity> findFirstRecentPageByStatuses(
+            @Param("requesterId") String requesterId,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("statuses") List<NotificationStatus> statuses,
+            Pageable pageable
+    );
+
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.requesterId = :requesterId
+              and notification.notificationDate.requestedAt >= :from
+              and notification.notificationDate.requestedAt < :toExclusive
+              and notification.status in :statuses
+              and (
+                    notification.notificationDate.requestedAt < :cursorRequestedAt
+                    or (
+                        notification.notificationDate.requestedAt = :cursorRequestedAt
+                        and notification.id < :cursorId
+                    )
+                  )
+            order by notification.notificationDate.requestedAt desc, notification.id desc
+            """)
+    List<NotificationEntity> findNextRecentPageByStatuses(
+            @Param("requesterId") String requesterId,
+            @Param("from") LocalDateTime from,
+            @Param("toExclusive") LocalDateTime toExclusive,
+            @Param("statuses") List<NotificationStatus> statuses,
+            @Param("cursorRequestedAt") LocalDateTime cursorRequestedAt,
+            @Param("cursorId") Long cursorId,
+            Pageable pageable
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select notification
+            from NotificationEntity notification
+            where notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            order by notification.notificationDate.requestedAt asc, notification.id asc
+            """)
+    List<NotificationEntity> findPurgeable(
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff,
+            Pageable pageable
+    );
+
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            delete from NotificationEntity notification
+            where notification.requestId in :requestIds
+              and notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            """)
+    int deletePurgeableByRequestIds(
+            @Param("requestIds") List<String> requestIds,
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff
+    );
+
+    @Query("""
+            select count(notification)
+            from NotificationEntity notification
+            where notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            """)
+    long countPurgeable(
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff
+    );
+
+    @Query("""
+            select min(notification.notificationDate.requestedAt)
+            from NotificationEntity notification
+            where notification.status in :terminalStatuses
+              and notification.notificationDate.requestedAt < :cutoff
+            """)
+    Optional<LocalDateTime> findOldestPurgeableRequestedAt(
+            @Param("terminalStatuses") List<NotificationStatus> terminalStatuses,
+            @Param("cutoff") LocalDateTime cutoff
+    );
+
     long countByStatus(NotificationStatus status);
 
     @Transactional

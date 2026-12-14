@@ -207,10 +207,10 @@ class NotificationTest {
     }
 
     private Notification createNotification(String requestId, String recipient, NotificationChannel channel, String content, LocalDateTime requestedAt) {
-        return Notification.create(requestId, recipient, channel, TITLE, content, requestedAt);
+        return Notification.create(requestId, "requester-1", recipient, channel, TITLE, content, requestedAt);
     }
 
     private Notification createProcessingNotification() {
-        return Notification.restore(1L, REQUEST_ID, RECIPIENT, NotificationChannel.EMAIL, TITLE, CONTENT, NotificationStatus.PROCESSING, REQUESTED_AT, null, 0, null, null, null, LocalDateTime.of(2026, 11, 3, 11, 0));
+        return Notification.restore(1L, REQUEST_ID, "requester-1", RECIPIENT, NotificationChannel.EMAIL, TITLE, CONTENT, NotificationStatus.PROCESSING, REQUESTED_AT, null, 0, null, null, null, LocalDateTime.of(2026, 11, 3, 11, 0));
     }
 }

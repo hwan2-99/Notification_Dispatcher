@@ -6,10 +6,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
 import com.example.domain.notification.entity.NotificationStatus;
+import com.example.domain.notification.application.NotificationCursor;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import com.example.infra.config.JpaConfig;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -249,6 +252,92 @@ class NotificationRepositoryAdapterTest {
     }
 
     @Test
+    void 요청자의_최근_7일_알림을_cursor_기준으로_중복_없이_조회한다() {
+        LocalDate baseDate = LocalDate.of(2026, 11, 30);
+        LocalDateTime from = baseDate.minusDays(6).atStartOfDay();
+        LocalDateTime toExclusive = baseDate.plusDays(1).atStartOfDay();
+        notificationRepository.save(Notification.create("request-1", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", LocalDateTime.of(2026, 11, 30, 10, 0)));
+        notificationRepository.save(Notification.create("request-2", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", LocalDateTime.of(2026, 11, 30, 10, 0)));
+        notificationRepository.save(Notification.create("request-3", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", from));
+        notificationRepository.save(Notification.create("other-requester", "requester-2", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", LocalDateTime.of(2026, 11, 30, 11, 0)));
+        notificationRepository.save(Notification.create("outside-range", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", toExclusive));
+
+        var firstPage = notificationRepository.findRecentByRequester("requester-1", from, toExclusive, List.of(), null, 2);
+        Notification last = firstPage.get(firstPage.size() - 1);
+        NotificationCursor cursor = new NotificationCursor(baseDate, last.getNotificationDate().getRequestedAt(), last.getId());
+        var nextPage = notificationRepository.findRecentByRequester("requester-1", from, toExclusive, List.of(), cursor, 2);
+
+        assertThat(firstPage).extracting(Notification::getRequestId)
+                .containsExactly("request-2", "request-1");
+        assertThat(nextPage).extracting(Notification::getRequestId)
+                .containsExactly("request-3");
+    }
+
+    @Test
+    void 요청자의_최근_7일_알림을_발송_결과에_해당하는_상태로_필터링한다() {
+        LocalDateTime from = LocalDateTime.of(2026, 11, 24, 0, 0);
+        LocalDateTime toExclusive = LocalDateTime.of(2026, 12, 1, 0, 0);
+        notificationRepository.save(Notification.create(
+                "pending-request", "requester-1", "user@example.com", NotificationChannel.EMAIL, "제목", "내용", from.plusHours(1)
+        ));
+        notificationRepository.save(Notification.restore(
+                null,
+                "sent-request",
+                "requester-1",
+                "user@example.com",
+                NotificationChannel.EMAIL,
+                "제목",
+                "내용",
+                NotificationStatus.SENT,
+                from.plusHours(2),
+                from.plusHours(3)
+        ));
+
+        var result = notificationRepository.findRecentByRequester(
+                "requester-1",
+                from,
+                toExclusive,
+                List.of(NotificationStatus.SENT),
+                null,
+                20
+        );
+
+        assertThat(result).extracting(Notification::getRequestId)
+                .containsExactly("sent-request");
+    }
+
+    @Test
+    void 여러_상태의_알림을_합쳐_cursor_기준으로_중복_없이_조회한다() {
+        LocalDate baseDate = LocalDate.of(2026, 11, 30);
+        LocalDateTime from = baseDate.minusDays(6).atStartOfDay();
+        LocalDateTime toExclusive = baseDate.plusDays(1).atStartOfDay();
+        notificationRepository.save(terminalNotification("failed-1", NotificationStatus.FAILED, from.plusHours(5)));
+        notificationRepository.save(terminalNotification("dead-1", NotificationStatus.DEAD, from.plusHours(4)));
+        notificationRepository.save(terminalNotification("failed-2", NotificationStatus.FAILED, from.plusHours(3)));
+        notificationRepository.save(terminalNotification("dead-2", NotificationStatus.DEAD, from.plusHours(2)));
+        notificationRepository.save(terminalNotification("sent-excluded", NotificationStatus.SENT, from.plusHours(6)));
+
+        List<NotificationStatus> statuses = List.of(NotificationStatus.FAILED, NotificationStatus.DEAD);
+        var firstPage = notificationRepository.findRecentByRequester(
+                "requester-1", from, toExclusive, statuses, null, 2
+        );
+        Notification last = firstPage.get(firstPage.size() - 1);
+        NotificationCursor cursor = new NotificationCursor(
+                baseDate,
+                last.getNotificationDate().getRequestedAt(),
+                last.getId()
+        );
+        var nextPage = notificationRepository.findRecentByRequester(
+                "requester-1", from, toExclusive, statuses, cursor, 2
+        );
+
+        assertThat(firstPage).extracting(Notification::getRequestId)
+                .containsExactly("failed-1", "dead-1");
+        assertThat(nextPage).extracting(Notification::getRequestId)
+                .containsExactly("failed-2", "dead-2");
+    }
+
+    @Test
     void DEAD_알림을_한_번만_재처리_대기_상태로_초기화할_수_있다() {
         saveDeadNotification(REQUEST_ID, REQUESTED_AT, PROCESSING_STARTED_AT);
 
@@ -333,11 +422,30 @@ class NotificationRepositoryAdapterTest {
     }
 
     private Notification createNotification() {
-        return Notification.create(REQUEST_ID, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", REQUESTED_AT);
+        return Notification.create(REQUEST_ID, "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", REQUESTED_AT);
+    }
+
+    private Notification terminalNotification(
+            String requestId,
+            NotificationStatus status,
+            LocalDateTime requestedAt
+    ) {
+        return Notification.restore(
+                null,
+                requestId,
+                "requester-1",
+                "user@example.com",
+                NotificationChannel.EMAIL,
+                "제목",
+                "내용",
+                status,
+                requestedAt,
+                status == NotificationStatus.SENT ? requestedAt.plusMinutes(1) : null
+        );
     }
 
     private void saveDeadNotification(String requestId, LocalDateTime requestedAt, LocalDateTime attemptedAt) {
-        Notification savedNotification = notificationRepository.save(Notification.create(requestId, "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", requestedAt));
+        Notification savedNotification = notificationRepository.save(Notification.create(requestId, "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", requestedAt));
         assertThat(notificationRepository.claimForSending(requestId, "attempt-dead", attemptedAt)).isTrue();
         Notification processingNotification = notificationRepository.findByRequestId(requestId).orElseThrow();
         processingNotification.markAsDead("최대 재시도 횟수 초과", attemptedAt.plusSeconds(1));

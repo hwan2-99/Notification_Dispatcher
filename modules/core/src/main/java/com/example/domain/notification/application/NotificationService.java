@@ -10,6 +10,7 @@ import com.example.domain.notification.event.NotificationEvent;
 import com.example.global.aop.Idempotent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
@@ -25,6 +26,7 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
     private final NotificationSender notificationSender;
     private final NotificationClaimService notificationClaimService;
     private final NotificationResultService notificationResultService;
+    private final Clock clock;
 
     @Override
     @Idempotent(prefix = "notification:register:", key = "#command.requestId()", expiration = 5, timeUnit = TimeUnit.MINUTES)
@@ -36,7 +38,7 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
             return NotificationResult.from(existingNotification);
         }
 
-        Notification notification = Notification.create(command.requestId(), command.recipient(), command.channel(), command.title(), command.content(), LocalDateTime.now());
+        Notification notification = Notification.create(command.requestId(), command.requesterId(), command.recipient(), command.channel(), command.title(), command.content(), LocalDateTime.now(clock));
         Notification savedNotification = notificationRepository.save(notification);
         notificationOutboxService.append(savedNotification.getRequestId());
         return NotificationResult.from(savedNotification);
@@ -65,7 +67,7 @@ public class NotificationService implements RegisterNotificationUseCase, GetNoti
     }
 
     private void validateSameRequest(Notification existingNotification, RegisterNotificationCommand command) {
-        if (!existingNotification.hasSameRequest(command.recipient(), command.channel(), command.title(), command.content())) {
+        if (!existingNotification.hasSameRequest(command.requesterId(), command.recipient(), command.channel(), command.title(), command.content())) {
             throw new BusinessException(ErrorCode.IDEMPOTENCY_KEY_CONFLICT);
         }
     }
