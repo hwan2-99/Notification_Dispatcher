@@ -307,6 +307,37 @@ class NotificationRepositoryAdapterTest {
     }
 
     @Test
+    void 여러_상태의_알림을_합쳐_cursor_기준으로_중복_없이_조회한다() {
+        LocalDate baseDate = LocalDate.of(2026, 11, 30);
+        LocalDateTime from = baseDate.minusDays(6).atStartOfDay();
+        LocalDateTime toExclusive = baseDate.plusDays(1).atStartOfDay();
+        notificationRepository.save(terminalNotification("failed-1", NotificationStatus.FAILED, from.plusHours(5)));
+        notificationRepository.save(terminalNotification("dead-1", NotificationStatus.DEAD, from.plusHours(4)));
+        notificationRepository.save(terminalNotification("failed-2", NotificationStatus.FAILED, from.plusHours(3)));
+        notificationRepository.save(terminalNotification("dead-2", NotificationStatus.DEAD, from.plusHours(2)));
+        notificationRepository.save(terminalNotification("sent-excluded", NotificationStatus.SENT, from.plusHours(6)));
+
+        List<NotificationStatus> statuses = List.of(NotificationStatus.FAILED, NotificationStatus.DEAD);
+        var firstPage = notificationRepository.findRecentByRequester(
+                "requester-1", from, toExclusive, statuses, null, 2
+        );
+        Notification last = firstPage.get(firstPage.size() - 1);
+        NotificationCursor cursor = new NotificationCursor(
+                baseDate,
+                last.getNotificationDate().getRequestedAt(),
+                last.getId()
+        );
+        var nextPage = notificationRepository.findRecentByRequester(
+                "requester-1", from, toExclusive, statuses, cursor, 2
+        );
+
+        assertThat(firstPage).extracting(Notification::getRequestId)
+                .containsExactly("failed-1", "dead-1");
+        assertThat(nextPage).extracting(Notification::getRequestId)
+                .containsExactly("failed-2", "dead-2");
+    }
+
+    @Test
     void DEAD_알림을_한_번만_재처리_대기_상태로_초기화할_수_있다() {
         saveDeadNotification(REQUEST_ID, REQUESTED_AT, PROCESSING_STARTED_AT);
 
@@ -392,6 +423,25 @@ class NotificationRepositoryAdapterTest {
 
     private Notification createNotification() {
         return Notification.create(REQUEST_ID, "requester-1", "user@example.com", NotificationChannel.EMAIL, "결제 완료", "주문 결제가 완료되었습니다.", REQUESTED_AT);
+    }
+
+    private Notification terminalNotification(
+            String requestId,
+            NotificationStatus status,
+            LocalDateTime requestedAt
+    ) {
+        return Notification.restore(
+                null,
+                requestId,
+                "requester-1",
+                "user@example.com",
+                NotificationChannel.EMAIL,
+                "제목",
+                "내용",
+                status,
+                requestedAt,
+                status == NotificationStatus.SENT ? requestedAt.plusMinutes(1) : null
+        );
     }
 
     private void saveDeadNotification(String requestId, LocalDateTime requestedAt, LocalDateTime attemptedAt) {

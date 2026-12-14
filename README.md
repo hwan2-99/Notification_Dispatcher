@@ -427,6 +427,8 @@ MySQL 8.4.13에 100,000건을 저장하고 요청자 한 명의 최근 7일 데�
 
 Offset과 Cursor의 깊은 페이지 차이도 별도로 검증했습니다. 50만 건에서 앞의 20만 건을 지난 페이지를 조회했을 때, 인덱스 적용 후 Offset은 약 `262~318ms`가 걸렸고 Cursor는 Index Range Scan으로 20건만 읽어 약 `0.2~2.6ms`가 걸렸습니다. 실행 계획과 재현 방법은 [알림 조회 페이지네이션 성능 비교](./performance/results/notification-history-pagination-benchmark.md)에 정리했습니다.
 
+상태 비율을 성공 95%, 처리 중 4%, 실패 0.8%, 결과 불명 0.2%로 구성한 50만 건에서도 필터별 실행 계획을 비교했습니다. `(requester_id, status, requested_at, id)` 인덱스와 상태별 제한 조회를 함께 적용해, 여러 상태를 묶는 처리 중·실패 필터의 중간 결과를 첫 페이지와 Cursor 다음 페이지 모두 최대 40건으로 제한했습니다. 실패 조회는 첫 페이지 `4.58ms → 0.677ms`, 다음 페이지 `8.36ms → 0.671ms`로 감소했으며, 단일 상태 필터는 기존 조회를 유지했습니다. 재현 조건과 전체 결과는 [알림 내역 상태 필터 성능 비교](./performance/results/notification-history-status-filter-benchmark.md)에 정리했습니다.
+
 ### k6 시나리오
 
 ```bash

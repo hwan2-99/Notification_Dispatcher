@@ -30,7 +30,8 @@ import lombok.NoArgsConstructor;
                 @Index(name = "idx_notifications_status_next_retry_at", columnList = "status, next_retry_at"),
                 @Index(name = "idx_notifications_status_last_attempt_at", columnList = "status, last_attempt_at"),
                 @Index(name = "idx_notifications_server_retry_due", columnList = "status, server_directed_retry, next_retry_at"),
-                @Index(name = "idx_notifications_requester_requested_id", columnList = "requester_id, requested_at, id")
+                @Index(name = "idx_notifications_requester_requested_id", columnList = "requester_id, requested_at, id"),
+                @Index(name = "idx_notifications_requester_status_requested_id", columnList = "requester_id, status, requested_at, id")
         }
 )
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
