@@ -10,7 +10,13 @@ const attempts = new Map();
 
 const server = http.createServer(async (request, response) => {
   if (request.method === 'GET' && request.url === '/health') {
-    sendJson(response, 200, { status: 'UP' });
+    sendJson(response, 200, {
+      status: 'UP',
+      delayMillis,
+      failFirst,
+      failureStatus,
+      retryAfter,
+    });
     return;
   }
 

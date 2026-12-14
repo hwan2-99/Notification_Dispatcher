@@ -18,6 +18,7 @@ const rate = numberEnv('RATE', 20);
 const preAllocatedVUs = numberEnv('PRE_ALLOCATED_VUS', 20);
 const maxVUs = numberEnv('MAX_VUS', 100);
 const p95Millis = numberEnv('P95_MS', 500);
+const totalRequests = numberEnv('TOTAL_REQUESTS', Number.MAX_SAFE_INTEGER);
 
 export const options = {
   scenarios: {
@@ -42,6 +43,9 @@ export function setup() {
 }
 
 export default function (data) {
+  if (execution.scenario.iterationInTest >= totalRequests) {
+    return;
+  }
   const id = requestId(data.testRunId, execution.scenario.iterationInTest);
   const response = http.post(
     `${baseUrl}/notifications`,

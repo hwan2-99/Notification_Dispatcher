@@ -443,9 +443,17 @@ VUS=50 ITERATIONS_PER_VU=1 \
 # 등록부터 SENT까지 종단 처리
 VUS=10 ITERATIONS=100 MAX_WAIT_SECONDS=30 \
   ./performance/k6/run.sh delivery
+
+# 6,000건 등록 후 실제 발송 처리량과 requested_at → sent_at 지연 측정
+RATE=200 DURATION=30s TOTAL_REQUESTS=6000 MAX_WAIT_SECONDS=300 \
+  ./performance/k6/run-delivery-throughput.sh
 ```
 
 현재 등록 성능 테스트의 성공 기준은 실패율 1% 미만, p95 500ms 미만, dropped iteration 0건입니다. 200 RPS, 30초 후속 측정에서 6,000건을 드롭 없이 처리했고 p95는 초기 측정의 `64.9ms`에서 `22.5ms`로 감소했습니다. 리포트에 Git commit과 자원 사용량이 포함되지 않아 이 차이를 특정 변경 하나의 효과로 단정하지는 않습니다.
+
+대량 종단 측정은 k6로 고유한 이메일 알림을 등록한 뒤 MySQL의 상태 집계만 주기적으로 확인하므로, 요청별 상태 API 폴링 부하가 발송 처리량에 섞이지 않습니다. 모든 알림이 종료 상태가 되면 저장된 `requested_at`, `sent_at`으로 발송 성공 건수, 전체 배치 완료 시간, 등록 종료 후 적체 해소 시간, 초당 발송 완료량과 p50·p95·p99 지연을 출력합니다. Mock API의 `/health` 응답에는 측정 당시의 지연·실패 설정이 포함됩니다.
+
+외부 발송 응답을 50ms로 고정하고 Consumer 3개로 실행한 로컬 측정에서는 이메일 알림 6,000건을 모두 발송하는 데 `137.251초`가 걸렸습니다. 실제 발송 처리량은 `43.716건/초`, 접수부터 발송까지의 p95는 `99.012초`였습니다. 접수 API의 p95 `32.12ms`와 실제 발송 지연을 구분한 조건·결과·해석은 [알림 접수부터 발송까지 종단 성능 측정](./performance/results/delivery-throughput-benchmark.md)에 정리했습니다.
 
 측정 범위, 병목 가설, 코드 변경, 1,000 RPS 한계 실험과 해석은 [알림 발송 API 성능 개선 과정](./docs/알림발송_API_성능개선과정.md)을 참고해 주세요.
 
