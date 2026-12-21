@@ -14,6 +14,7 @@
 | 외부 API가 실패하거나 느림 | 타임아웃, 실패 유형 분류, 재시도 간격과 횟수 저장 | 성공·재시도 대기·영구 실패·결과 불명 상태를 구분 |
 | 재시도를 모두 소진함 | `DEAD` 상태와 DLT, 조회·수동 재처리 API 제공 | 자동 처리 중단 후 원인 확인 및 운영자 재처리 가능 |
 | 처리 도중 프로세스가 종료됨 | 오래된 `PROCESSING` 복구 스케줄러 | 제한시간을 넘긴 작업을 `RETRY_WAIT`로 복구 |
+| 실패 원인과 대응 방법을 운영자가 매번 해석함 | Kafka로 격리한 LangGraph 분석과 대응 매뉴얼 검색 | 발송 흐름과 분리된 분석 결과 제공, 자동 복구는 실행하지 않음 |
 
 성능 테스트에서 확인한 병목과 개선 과정은 본문에서 결과만 요약하고, 상세 내용은 [알림 발송 API 성능 개선 과정](./docs/알림발송_API_성능개선과정.md)에 분리했습니다.
 
@@ -24,6 +25,8 @@
 - [알림 발송을 끝까지 추적하는 방법](#알림-발송을-끝까지-추적하는-방법)
 - [멱등성과 중복 발송 방지](#멱등성과-중복-발송-방지)
 - [실패 분류와 재시도](#실패-분류와-재시도)
+- [LangGraph 실패 분석](#langgraph-실패-분석)
+- [오래된 알림 정리](#오래된-알림-정리)
 - [API](#api)
 - [실행 방법](#실행-방법)
 - [설정](#설정)
@@ -200,7 +203,25 @@ Consumer가 `PROCESSING`을 저장한 뒤 프로세스가 종료되면 해당 �
 
 이 보장은 멱등키 결과를 보존하는 외부 제공자와의 계약에 의존합니다. Mock API 재시작으로 메모리 캐시가 사라지는 경우까지 보장하지 않으므로, 실제 제공자에서는 멱등키 보존 기간과 payload 충돌 정책을 계약으로 확인해야 합니다. 프로젝트 단독으로 외부 시스템까지 포함한 exactly-once를 주장하지는 않습니다.
 
-### 오래된 알림 정리
+## LangGraph 실패 분석
+
+발송 실패가 DB에 반영된 트랜잭션이 커밋되면 `notification.failure-analysis.requested.v1` 토픽으로 분석 이벤트를 발행합니다. 이벤트에는 `requestId`, 상태, 채널, 외부 상태 코드, 재시도 횟수와 오류만 포함하고 수신자·제목·본문·자격 증명은 포함하지 않습니다.
+
+별도 Python 서비스의 LangGraph는 다음 순서로 실행됩니다.
+
+```text
+실패 이벤트 → 유형·심각도 분류 → 로컬 대응 매뉴얼 검색 → 대응 권고 생성 → 결과 이벤트
+```
+
+- `OPENAI_API_KEY`가 있으면 구조화된 LLM 출력으로 분류와 대응 권고를 생성합니다.
+- 키가 없거나 모델 호출이 실패·시간 초과하면 규칙 기반 분류와 검색된 매뉴얼로 fallback 결과를 생성합니다.
+- 분석 결과는 `notification.failure-analysis.completed.v1` 토픽으로 돌아오며 Java 서비스가 `analysisId` 기준으로 멱등 저장합니다.
+- Agent는 운영자 판단을 돕는 정보만 만들고 알림 상태 변경, 자동 재발송, 복구 명령 실행은 하지 않습니다.
+- `DELIVERY_UNKNOWN`은 제공자 처리 여부 확인 전 자동 재발송을 권고하지 않도록 프롬프트와 fallback 매뉴얼 모두에서 제한합니다.
+
+전체 분석이 느려져도 기존 발송·재시도 경로에는 영향을 주지 않습니다. 매뉴얼은 [`ai-agent/runbooks`](./ai-agent/runbooks)에 있으며 Agent 구성과 직접 호출 방법은 [`ai-agent/README.md`](./ai-agent/README.md)에 정리했습니다. fallback 직접 호출과 Kafka 종단 경로의 지연·성공률은 [LangGraph 실패 분석 Agent 성능 측정](./performance/results/failure-analysis-agent-benchmark.md)에서 확인할 수 있습니다.
+
+## 오래된 알림 정리
 
 - 기본 보관 기간은 90일이며 `requestedAt`이 기준 시각보다 오래된 종료 상태(`SENT`, `FAILED`, `DELIVERY_UNKNOWN`, `DEAD`)만 영구 삭제합니다.
 - 처리 중인 `PENDING`, `PROCESSING`, `RETRY_WAIT`은 보관 기간이 지나도 제외하고, 삭제 대상 알림과 연결된 Outbox를 같은 트랜잭션에서 먼저 삭제합니다.
@@ -303,6 +324,14 @@ POST /notifications/requests/{requestId}/retry
 
 알림의 `DEAD → PENDING` 전환과 기존 Outbox의 재발행 준비를 같은 트랜잭션에서 처리합니다. Outbox 준비에 실패하면 알림 상태 변경도 롤백합니다. 존재하지 않는 요청은 `404`, `DEAD`가 아닌 요청은 `409`를 반환합니다.
 
+### 최신 실패 분석 조회
+
+```http
+GET /notifications/requests/{requestId}/analysis
+```
+
+가장 최근의 장애 유형·심각도·요약·운영자 권장 조치·참조한 대응 매뉴얼과 분석 모드(`AI` 또는 `FALLBACK`)를 반환합니다. 분석이 아직 완료되지 않았거나 실패 이력이 없으면 `404 NOTIFICATION_005`를 반환합니다.
+
 ### 주요 오류 코드
 
 | HTTP | 코드 | 의미 |
@@ -312,6 +341,7 @@ POST /notifications/requests/{requestId}/retry
 | 409 | `NOTIFICATION_002` | 같은 요청이 현재 처리 중 |
 | 409 | `NOTIFICATION_003` | 같은 requestId에 다른 요청 내용 사용 |
 | 409 | `NOTIFICATION_004` | DEAD 상태가 아닌 알림의 수동 재처리 요청 |
+| 404 | `NOTIFICATION_005` | 실패 분석 결과가 아직 없음 |
 | 500 | `COMMON_002` | 처리되지 않은 서버 오류 |
 
 ## 실행 방법
@@ -321,6 +351,7 @@ POST /notifications/requests/{requestId}/retry
 - Java 21
 - Docker 및 Docker Compose
 - Node.js 20 이상: 저장소에 포함된 Mock Send API 실행 시 사용
+- OpenAI API 키: 선택 사항. 없으면 LangGraph Agent가 규칙·매뉴얼 기반 fallback으로 동작
 
 ### 1. 인프라 실행
 
@@ -329,7 +360,7 @@ docker compose up -d
 docker compose ps
 ```
 
-MySQL `3306`, Kafka `9092`, Redis `6379`를 실행합니다.
+MySQL `3306`, Kafka `9092`, Redis `6379`, LangGraph Agent `8090`을 실행합니다. OpenAI 분석을 사용하려면 실행 전에 `OPENAI_API_KEY`를 환경 변수로 설정합니다. API 키는 ChatGPT 구독과 별도로 과금되는 OpenAI API 자격 증명입니다.
 
 ### 2. Mock Send API 실행
 
@@ -377,6 +408,12 @@ curl -i -X POST http://localhost:8080/notifications \
 curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 ```
 
+실패가 발생해 분석 이벤트가 처리된 뒤 다음 API로 결과를 확인합니다.
+
+```bash
+curl http://localhost:8080/notifications/requests/order-1001-payment-completed/analysis
+```
+
 ## 설정
 
 주요 설정은 환경변수로 재정의할 수 있습니다.
@@ -411,6 +448,10 @@ curl http://localhost:8080/notifications/requests/order-1001-payment-completed
 | `NOTIFICATION_RETENTION_BATCH_SIZE` | `1000` | 한 배치에서 삭제할 최대 알림 수 |
 | `NOTIFICATION_RETENTION_MAX_BATCHES_PER_RUN` | `10` | 한 번의 스케줄 실행에서 처리할 최대 배치 수 |
 | `MYSQL_POOL_MAX_SIZE` | `30` | MySQL Hikari 최대 풀 크기 |
+| `OPENAI_API_KEY` | 없음 | LangGraph Agent가 사용할 OpenAI API 키. 저장소에 커밋하지 않음 |
+| `OPENAI_MODEL` | `gpt-6.3-astra` | 구조화된 실패 분석에 사용할 모델 |
+| `AI_ENABLED` | `true` | LLM 분석 활성화. 키가 없으면 자동으로 fallback 사용 |
+| `ANALYSIS_TIMEOUT_SECONDS` | `12` | Agent 전체 분석 제한시간 |
 
 Actuator의 `/actuator/metrics`에서 `notification.provider.calls.active`, `notification.provider.calls.waiting`, `notification.kafka.consumer.lag.total`, `notification.kafka.consumer.lag.max`, `notification.kafka.consumer.lag.state`를 조회할 수 있습니다. lag 상태는 관측 불가 `-1`, 정상 `0`, 경고 `1`, 위험 `2`이며 임계치가 바뀌는 순간 로그와 `notification.kafka.consumer.lag.threshold.transitions` 카운터를 남깁니다. 경고·위험 로그를 운영 알림 시스템에 연결하면 적체 대응 신호로 사용할 수 있습니다.
 
@@ -475,6 +516,10 @@ RATE=200 DURATION=30s TOTAL_REQUESTS=6000 MAX_WAIT_SECONDS=300 \
 
 ```text
 notification-service
+├── ai-agent
+│   ├── app                     # LangGraph, Kafka worker, FastAPI
+│   ├── runbooks                # 장애 유형별 운영 대응 매뉴얼
+│   └── tests                   # 규칙 분류·RAG·직렬화 테스트
 ├── modules
 │   ├── api
 │   │   ├── notification       # REST Controller, API DTO
@@ -504,14 +549,15 @@ notification-service
 
 | 구분 | 기술 |
 |---|---|
-| Language | Java 21 |
-| Framework | Spring Boot 4.1.2 |
+| Language | Java 21, Python 3.12 |
+| Framework | Spring Boot 4.1.2, LangGraph 1.x, FastAPI |
 | Database | MySQL 8.4, H2 |
 | Persistence | Spring Data JPA |
 | Message Queue | Apache Kafka 4.1 |
 | Cache/Lock | Redis 7 |
 | HTTP Client | Spring `RestClient`, JDK HttpClient |
-| Test | JUnit 5, AssertJ, Mockito, Spring Test |
+| AI | OpenAI API 선택 연동, 로컬 매뉴얼 기반 2-step RAG |
+| Test | JUnit 5, AssertJ, Mockito, Spring Test, pytest |
 | Load Test | k6 |
 
 ## 설계 판단과 한계
@@ -541,6 +587,7 @@ Kafka 이벤트에는 `requestId`만 담고 발송 시 최신 데이터를 DB에
 - 외부 시스템까지 포함한 exactly-once 발송은 보장하지 않습니다.
 - `DELIVERY_UNKNOWN`을 자동 판정할 외부 결과 조회 API나 Webhook은 구현하지 않았습니다.
 - `DEAD` 발생 시 담당자에게 보내는 운영 알림과 관리 UI는 구현하지 않았습니다.
+- Agent는 운영자 권장 조치만 제공하며 자동 복구와 재발송 명령을 실행하지 않습니다.
 - Circuit Breaker는 적용하지 않았습니다.
 - 성능 결과는 로컬 단일 환경의 단기 테스트이며 장시간 soak test와 CPU·GC 관측은 추가로 필요합니다.
 - `requestId`당 하나의 Outbox 행을 재사용하므로 재발행할 때 이전 발행 시도 횟수와 완료 시각이 초기화됩니다. 발행 이력을 감사 목적으로 보존하려면 발행 시도별 Outbox 행 또는 별도 이력 테이블이 필요합니다.
