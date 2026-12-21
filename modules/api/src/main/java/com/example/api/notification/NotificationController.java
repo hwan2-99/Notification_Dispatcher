@@ -1,11 +1,13 @@
 package com.example.api.notification;
 
-import com.example.api.notification.dto.NotificationRequest;
+import com.example.api.notification.dto.FailureAnalysisResponse;
 import com.example.api.notification.dto.NotificationPageResponse;
+import com.example.api.notification.dto.NotificationRequest;
 import com.example.api.notification.dto.NotificationResponse;
 import com.example.domain.notification.application.NotificationPageResult;
 import com.example.domain.notification.application.NotificationResult;
 import com.example.domain.notification.application.port.in.GetDeadNotificationsUseCase;
+import com.example.domain.notification.application.port.in.GetFailureAnalysisUseCase;
 import com.example.domain.notification.application.port.in.GetNotificationUseCase;
 import com.example.domain.notification.application.port.in.RegisterNotificationUseCase;
 import com.example.domain.notification.application.port.in.RetryDeadNotificationUseCase;
@@ -32,6 +34,7 @@ public class NotificationController {
     private final GetNotificationUseCase getNotificationUseCase;
     private final GetDeadNotificationsUseCase getDeadNotificationsUseCase;
     private final RetryDeadNotificationUseCase retryDeadNotificationUseCase;
+    private final GetFailureAnalysisUseCase getFailureAnalysisUseCase;
 
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -44,6 +47,11 @@ public class NotificationController {
     public ApiResponse<NotificationResponse> getByRequestId(@PathVariable String requestId) {
         NotificationResult result = getNotificationUseCase.getByRequestId(requestId);
         return ApiResponse.ok(NotificationResponse.from(result));
+    }
+
+    @GetMapping("/requests/{requestId}/analysis")
+    public ApiResponse<FailureAnalysisResponse> getFailureAnalysis(@PathVariable String requestId) {
+        return ApiResponse.ok(FailureAnalysisResponse.from(getFailureAnalysisUseCase.getLatest(requestId)));
     }
 
     @GetMapping(params = "status")

@@ -38,3 +38,6 @@ out/
 
 ### k6 ###
 performance/k6/results/*.json
+
+### Local secrets ###
+.env

@@ -56,7 +56,7 @@ public class GlobalExceptionHandler {
     private HttpStatus statusOf(ErrorCode errorCode) {
         return switch (errorCode) {
             case INVALID_REQUEST -> HttpStatus.BAD_REQUEST;
-            case NOTIFICATION_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case NOTIFICATION_NOT_FOUND, FAILURE_ANALYSIS_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case DUPLICATE_NOTIFICATION, IDEMPOTENCY_KEY_CONFLICT, NOTIFICATION_NOT_RETRYABLE -> HttpStatus.CONFLICT;
             case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };

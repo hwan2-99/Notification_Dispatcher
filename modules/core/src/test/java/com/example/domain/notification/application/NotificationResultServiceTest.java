@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.application.port.out.NotificationSendResult;
+import com.example.domain.notification.application.port.out.FailureAnalysisEventPublisher;
 import com.example.domain.notification.entity.Notification;
 import com.example.domain.notification.entity.NotificationChannel;
 import com.example.domain.notification.entity.NotificationStatus;
@@ -31,12 +32,15 @@ class NotificationResultServiceTest {
     @Mock
     private NotificationRepository notificationRepository;
 
+    @Mock
+    private FailureAnalysisEventPublisher failureAnalysisEventPublisher;
+
     private NotificationResultService notificationResultService;
 
     @BeforeEach
     void setUp() {
         NotificationRetryPolicy retryPolicy = new NotificationRetryPolicy(3, List.of(Duration.ofSeconds(1), Duration.ofSeconds(5), Duration.ofSeconds(15)));
-        notificationResultService = new NotificationResultService(notificationRepository, retryPolicy);
+        notificationResultService = new NotificationResultService(notificationRepository, retryPolicy, failureAnalysisEventPublisher);
     }
 
     @Test
@@ -46,6 +50,7 @@ class NotificationResultServiceTest {
         assertThat(notificationResultService.complete(REQUEST_ID, PROCESSING_ATTEMPT_ID, NotificationSendResult.success(200))).isTrue();
 
         verify(notificationRepository).markAsSent(eq(REQUEST_ID), eq(PROCESSING_ATTEMPT_ID), any(LocalDateTime.class));
+        verify(failureAnalysisEventPublisher, never()).publish(any());
     }
 
     @Test
@@ -62,6 +67,7 @@ class NotificationResultServiceTest {
         assertThat(notification.getNotificationRetry().getProcessingStartedAt()).isNull();
         assertThat(notification.getNotificationRetry().isServerDirectedRetry()).isFalse();
         verify(notificationRepository).save(notification);
+        verify(failureAnalysisEventPublisher).publish(any());
     }
 
     @Test
@@ -138,6 +144,7 @@ class NotificationResultServiceTest {
         assertThat(notificationResultService.complete(REQUEST_ID, "attempt-a", NotificationSendResult.permanentFailure(400, "old failure"))).isFalse();
 
         verify(notificationRepository, never()).save(any());
+        verify(failureAnalysisEventPublisher, never()).publish(any());
     }
 
     private Notification createProcessingNotification(int retryCount) {

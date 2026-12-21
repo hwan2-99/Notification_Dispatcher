@@ -18,6 +18,18 @@ class KafkaConfigTest {
     }
 
     @Test
+    void 실패_분석_요청과_완료_토픽을_생성한다() {
+        KafkaConfig kafkaConfig = new KafkaConfig(7);
+
+        assertThat(kafkaConfig.failureAnalysisRequestedTopic().name())
+                .isEqualTo(KafkaConfig.FAILURE_ANALYSIS_REQUESTED_TOPIC);
+        assertThat(kafkaConfig.failureAnalysisRequestedTopic().numPartitions()).isEqualTo(7);
+        assertThat(kafkaConfig.failureAnalysisCompletedTopic().name())
+                .isEqualTo(KafkaConfig.FAILURE_ANALYSIS_COMPLETED_TOPIC);
+        assertThat(kafkaConfig.failureAnalysisCompletedTopic().numPartitions()).isEqualTo(7);
+    }
+
+    @Test
     void 파티션_수는_1_이상이어야_한다() {
         assertThatThrownBy(() -> new KafkaConfig(0))
                 .isInstanceOf(IllegalArgumentException.class)

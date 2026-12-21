@@ -1,8 +1,10 @@
 package com.example.domain.notification.application;
 
+import com.example.domain.notification.application.port.out.FailureAnalysisEventPublisher;
 import com.example.domain.notification.application.port.out.NotificationRepository;
 import com.example.domain.notification.application.port.out.NotificationSendResult;
 import com.example.domain.notification.entity.Notification;
+import com.example.domain.notification.event.FailureAnalysisRequestedEvent;
 import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import java.time.LocalDateTime;
@@ -16,6 +18,7 @@ public class NotificationResultService {
 
     private final NotificationRepository notificationRepository;
     private final NotificationRetryPolicy retryPolicy;
+    private final FailureAnalysisEventPublisher failureAnalysisEventPublisher;
 
     @Transactional
     public boolean complete(String requestId, String processingAttemptId, NotificationSendResult sendResult) {
@@ -33,6 +36,7 @@ public class NotificationResultService {
         }
         applySendResult(notification, sendResult, LocalDateTime.now());
         notificationRepository.save(notification);
+        failureAnalysisEventPublisher.publish(FailureAnalysisRequestedEvent.from(notification, processingAttemptId, sendResult));
         return true;
     }
 

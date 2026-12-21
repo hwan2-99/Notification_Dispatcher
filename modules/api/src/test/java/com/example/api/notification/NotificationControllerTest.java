@@ -12,7 +12,12 @@ import com.example.api.notification.dto.NotificationRequest;
 import com.example.domain.notification.application.NotificationPageResult;
 import com.example.domain.notification.application.NotificationResult;
 import com.example.domain.notification.application.RegisterNotificationCommand;
+import com.example.domain.notification.analysis.FailureAnalysis;
+import com.example.domain.notification.analysis.FailureAnalysisCategory;
+import com.example.domain.notification.analysis.FailureAnalysisMode;
+import com.example.domain.notification.analysis.FailureAnalysisSeverity;
 import com.example.domain.notification.application.port.in.GetDeadNotificationsUseCase;
+import com.example.domain.notification.application.port.in.GetFailureAnalysisUseCase;
 import com.example.domain.notification.application.port.in.GetNotificationUseCase;
 import com.example.domain.notification.application.port.in.RegisterNotificationUseCase;
 import com.example.domain.notification.application.port.in.RetryDeadNotificationUseCase;
@@ -22,6 +27,7 @@ import com.example.global.exception.BusinessException;
 import com.example.global.exception.ErrorCode;
 import com.example.global.exception.GlobalExceptionHandler;
 import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +53,9 @@ class NotificationControllerTest {
 
     @Mock
     private RetryDeadNotificationUseCase retryDeadNotificationUseCase;
+
+    @Mock
+    private GetFailureAnalysisUseCase getFailureAnalysisUseCase;
 
     @InjectMocks
     private NotificationController notificationController;
@@ -113,6 +122,30 @@ class NotificationControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.code").value("NOTIFICATION_001"));
+    }
+
+    @Test
+    void 요청_아이디로_최신_실패_분석을_조회할_수_있다() throws Exception {
+        FailureAnalysis analysis = new FailureAnalysis(
+                "attempt-1",
+                "request-1",
+                NotificationStatus.DELIVERY_UNKNOWN,
+                FailureAnalysisCategory.DELIVERY_UNCERTAIN,
+                FailureAnalysisSeverity.HIGH,
+                "응답 유실 가능성이 있습니다.",
+                "제공자 처리 결과를 먼저 확인합니다.",
+                List.of("delivery-uncertain.md"),
+                FailureAnalysisMode.FALLBACK,
+                null,
+                Instant.parse("2026-12-21T10:00:00Z")
+        );
+        when(getFailureAnalysisUseCase.getLatest(analysis.requestId())).thenReturn(analysis);
+
+        mockMvc.perform(get("/notifications/requests/{requestId}/analysis", analysis.requestId()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.analysisId").value("attempt-1"))
+                .andExpect(jsonPath("$.data.category").value("DELIVERY_UNCERTAIN"))
+                .andExpect(jsonPath("$.data.mode").value("FALLBACK"));
     }
 
     @Test
